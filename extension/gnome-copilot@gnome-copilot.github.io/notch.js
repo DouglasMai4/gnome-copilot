@@ -75,6 +75,11 @@ export const Notch = GObject.registerClass(
       );
     }
 
+    set recording(recording) {
+      if (recording) this._pill.add_style_class_name("copilot-recording");
+      else this._pill.remove_style_class_name("copilot-recording");
+    }
+
     _updateScheme() {
       const dark = this._interface.get_string("color-scheme") === "prefer-dark";
       this._pill.remove_style_class_name(

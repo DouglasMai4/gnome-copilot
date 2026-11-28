@@ -14,6 +14,30 @@
 .copilot-notch-pill:hover {
   background-color: -st-accent-color;
 }
+.copilot-notch-pill.copilot-recording {
+  background-color: #e01b24;
+  border-color: st-transparentize(#e01b24, 0.5);
+}
+.system-status-icon.copilot-recording {
+  color: #e01b24;
+}
+.icon-button.copilot-listening {
+  color: -st-accent-fg-color;
+  background-color: -st-accent-color;
+}
+.icon-button.copilot-listening:hover {
+  background-color: st-lighten(-st-accent-color, 6%);
+}
+.copilot-level {
+  spacing: 3px;
+  min-width: 16px;
+  min-height: 16px;
+}
+.copilot-level-bar {
+  width: 3px;
+  border-radius: 999px;
+  background-color: -st-accent-fg-color;
+}
 .copilot-notch:focus .copilot-notch-pill {
   border: 2px solid st-transparentize(st-mix(-st-accent-color, #ffffff, 60%), 0.2);
 }

@@ -12,6 +12,7 @@ import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import { CopilotClient } from "./dbus.js";
 import { Notch } from "./notch.js";
 import { CopilotMenu, CopilotPanel } from "./panel.js";
+import { Mode, Voice } from "./voice.js";
 
 const SETTINGS_APP_ID = "io.github.GnomeCopilot.Settings.desktop";
 
@@ -19,7 +20,11 @@ export default class CopilotExtension extends Extension {
   enable() {
     this._settings = this.getSettings();
     this._client = new CopilotClient();
-    this._panel = new CopilotPanel(this._client, {
+    this._voice = new Voice(this._client);
+    this._voice.connect("changed", (_v, mode) =>
+      this._showRecording(mode !== null),
+    );
+    this._panel = new CopilotPanel(this._client, this._voice, {
       openSettings: (page) => this._openSettings(page),
       closeMenu: () => this._openMenu?.close(),
       extensionPath: this.path,
@@ -43,14 +48,27 @@ export default class CopilotExtension extends Extension {
       Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
       () => this._toggleFromShortcut(),
     );
+    this._addVoiceKeybinding("voice-command-shortcut", () =>
+      this._voiceCommand(),
+    );
+    this._addVoiceKeybinding("dictation-shortcut", () =>
+      this._voice.toggle(Mode.DICTATION),
+    );
   }
 
   disable() {
-    Main.wm.removeKeybinding("toggle-shortcut");
+    for (const key of [
+      "toggle-shortcut",
+      "voice-command-shortcut",
+      "dictation-shortcut",
+    ])
+      Main.wm.removeKeybinding(key);
     this._settings.disconnectObject(this);
     this._destroyTriggers();
     this._panel.destroy();
     this._panel = null;
+    this._voice.destroy();
+    this._voice = null;
     this._client.destroy();
     this._client = null;
     this._settings = null;
@@ -79,6 +97,7 @@ export default class CopilotExtension extends Extension {
       trackFullscreen: true,
     });
     this._notch.place(false);
+    this._notch.recording = this._voice.mode !== null;
     this._notchMenuManager = new PopupMenu.PopupMenuManager(this._notch);
     this._createNotchMenu();
     this._notch.connect("activate", () => this._notchMenu.toggle());
@@ -139,6 +158,7 @@ export default class CopilotExtension extends Extension {
         this._panel.onOpened();
       } else if (this._openMenu === m) {
         this._openMenu = null;
+        if (this._voice.mode === Mode.COMMAND) this._voice.cancel();
       }
     });
     menu.connect("destroy", () => {
@@ -149,6 +169,34 @@ export default class CopilotExtension extends Extension {
 
   _detachPanel() {
     this._panel?.get_parent()?.remove_child(this._panel);
+  }
+
+  _addVoiceKeybinding(key, handler) {
+    Main.wm.addKeybinding(
+      key,
+      this._settings,
+      Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+      Shell.ActionMode.NORMAL |
+        Shell.ActionMode.OVERVIEW |
+        Shell.ActionMode.POPUP,
+      handler,
+    );
+  }
+
+  _voiceCommand() {
+    if (this._voice.mode) {
+      this._voice.finish();
+      return;
+    }
+    if (!this._openMenu) this._toggleFromShortcut();
+    this._voice.toggle(Mode.COMMAND);
+  }
+
+  _showRecording(recording) {
+    if (this._notch) this._notch.recording = recording;
+    const icon = this._indicator?.first_child;
+    if (recording) icon?.add_style_class_name("copilot-recording");
+    else icon?.remove_style_class_name("copilot-recording");
   }
 
   _toggleFromShortcut() {

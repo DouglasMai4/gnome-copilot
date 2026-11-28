@@ -11,11 +11,20 @@ import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { Spinner } from "resource:///org/gnome/shell/ui/animation.js";
 
 import { errorMessage } from "./dbus.js";
+import { Mode } from "./voice.js";
 
 const MAX_TURNS = 4;
 const SPINNER_DELAY = 150;
 
 const LONG_TEXT = 90;
+
+const LEVEL_BARS = [
+  { weight: 0.7, duration: 110 },
+  { weight: 1, duration: 70 },
+  { weight: 0.85, duration: 140 },
+];
+const BAR_MIN = 4;
+const BAR_MAX = 16;
 
 const ACTION_ICONS = {
   open_app: "application-x-executable-symbolic",
@@ -105,13 +114,14 @@ export const CopilotMenu = class extends PopupMenu.PopupMenu {
 
 export const CopilotPanel = GObject.registerClass(
   class CopilotPanel extends St.BoxLayout {
-    constructor(client, { openSettings, closeMenu, extensionPath }) {
+    constructor(client, voice, { openSettings, closeMenu, extensionPath }) {
       super({
         style_class: "copilot-panel",
         orientation: Clutter.Orientation.VERTICAL,
         x_expand: true,
       });
       this._client = client;
+      this._voice = voice;
       this._openSettings = openSettings;
       this._closeMenu = closeMenu;
       this._icon = Gio.FileIcon.new(
@@ -128,6 +138,14 @@ export const CopilotPanel = GObject.registerClass(
       this._buildBody();
       this._buildEntry();
 
+      this._voice.connectObject(
+        "changed",
+        (_v, mode) => this._updateMic(mode),
+        "command",
+        (_v, text) => this._submit(text),
+        this,
+      );
+      this._client.on("ListeningLevel", (level) => this._setLevel(level));
       this._client.on("StatusChanged", (status) => this._setStatus(status));
       this._client.on("DownloadProgress", (id, fraction) =>
         this._onProgress(id, fraction),
@@ -180,14 +198,32 @@ export const CopilotPanel = GObject.registerClass(
       this._clearButton.connect("clicked", () => this.clearHistory());
       header.add_child(this._clearButton);
 
+      this._micIcon = new St.Icon({
+        icon_name: "audio-input-microphone-symbolic",
+      });
+      this._levelBars = new St.BoxLayout({
+        style_class: "copilot-level",
+        x_align: Clutter.ActorAlign.CENTER,
+        y_align: Clutter.ActorAlign.CENTER,
+      });
+      for (const _ of LEVEL_BARS) {
+        this._levelBars.add_child(
+          new St.Widget({
+            style_class: "copilot-level-bar",
+            y_align: Clutter.ActorAlign.CENTER,
+          }),
+        );
+      }
       this._micButton = new St.Button({
         style_class: "icon-button",
-        child: new St.Icon({ icon_name: "audio-input-microphone-symbolic" }),
-        reactive: false,
-        can_focus: false,
-        accessible_name: "Falar (em breve)",
+        child: this._micIcon,
+        can_focus: true,
+        visible: false,
+        accessible_name: "Falar",
       });
-      this._micButton.add_style_pseudo_class("insensitive");
+      this._micButton.connect("clicked", () =>
+        this._voice.toggle(Mode.COMMAND),
+      );
       header.add_child(this._micButton);
 
       const settings = new St.Button({
@@ -332,12 +368,17 @@ export const CopilotPanel = GObject.registerClass(
 
       this._renderSetup(status, detail);
       this._suggestions.visible = ready && this._history.get_n_children() === 0;
-      if (ready) this._loadModelName();
+      if (ready) this._loadModels();
+      else this._micButton.visible = false;
     }
 
-    async _loadModelName() {
+    async _loadModels() {
       try {
-        const active = (await this._client.models()).find((m) => m.active);
+        const models = await this._client.models();
+        this._micButton.visible =
+          this._status === "ready" &&
+          models.some((m) => m.kind === "speech" && m.installed);
+        const active = models.find((m) => m.active);
         if (active) {
           this._activeModelName = active.name;
           if (this._status === "ready") this._modelLabel.text = active.name;
@@ -478,6 +519,38 @@ export const CopilotPanel = GObject.registerClass(
       other.connect("clicked", () => this._openSettings("models"));
       row.add_child(other);
       this._setup.add_child(row);
+    }
+
+    _updateMic(mode) {
+      const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+      for (const bar of this._levelBars.get_children()) {
+        bar.remove_all_transitions();
+        bar.height = BAR_MIN * scale;
+      }
+      if (mode) {
+        this._micButton.add_style_class_name("copilot-listening");
+        this._micButton.accessible_name = "Parar de ouvir";
+        this._micButton.child = this._levelBars;
+      } else {
+        this._micButton.remove_style_class_name("copilot-listening");
+        this._micButton.accessible_name = "Falar";
+        this._micButton.child = this._micIcon;
+      }
+    }
+
+    _setLevel(level) {
+      if (!this._levelBars.mapped) return;
+      const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+      this._levelBars.get_children().forEach((bar, i) => {
+        const { weight, duration } = LEVEL_BARS[i];
+        bar.ease({
+          height: Math.round(
+            (BAR_MIN + (BAR_MAX - BAR_MIN) * level * weight) * scale,
+          ),
+          duration,
+          mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+        });
+      });
     }
 
     _primaryButton(text, callback) {
@@ -930,6 +1003,11 @@ export const CopilotPanel = GObject.registerClass(
     destroy() {
       if (this._spinnerTimeout) GLib.source_remove(this._spinnerTimeout);
       for (const id of this._pending) this._client.dismiss(id);
+      this._voice.disconnectObject(this);
+      (this._micButton.child === this._micIcon
+        ? this._levelBars
+        : this._micIcon
+      ).destroy();
       super.destroy();
     }
   },

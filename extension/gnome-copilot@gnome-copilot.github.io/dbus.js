@@ -23,8 +23,13 @@ const IFACE = `
       <arg type="b" name="ok" direction="in"/>
       <arg type="s" name="message" direction="in"/>
     </method>
+    <method name="StartListening"/>
+    <method name="StopListening"><arg type="s" direction="out"/></method>
+    <method name="CancelListening"/>
     <method name="GetModels"><arg type="s" direction="out"/></method>
     <method name="Download"><arg type="s" name="id" direction="in"/></method>
+    <signal name="ListeningChanged"><arg type="b" name="listening"/></signal>
+    <signal name="ListeningLevel"><arg type="d" name="level"/></signal>
     <signal name="StatusChanged"><arg type="s" name="status"/></signal>
     <signal name="ModelsChanged"/>
     <signal name="DownloadProgress">
@@ -60,6 +65,7 @@ export class CopilotClient {
     ).then((proxy) => {
       this._proxy = proxy;
       for (const name of [
+        "ListeningLevel",
         "StatusChanged",
         "ModelsChanged",
         "DownloadProgress",
@@ -115,6 +121,18 @@ export class CopilotClient {
 
   shellResult(action, ok, message) {
     this._call("ShellResult", action, ok, message).catch(() => {});
+  }
+
+  async listen() {
+    await this._call("StartListening");
+  }
+
+  async transcribe() {
+    return JSON.parse(await this._call("StopListening"));
+  }
+
+  cancelListening() {
+    this._call("CancelListening").catch(() => {});
   }
 
   async models() {

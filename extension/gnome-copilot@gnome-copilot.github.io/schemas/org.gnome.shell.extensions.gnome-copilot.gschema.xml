@@ -28,5 +28,13 @@
       <default><![CDATA[['<Super>c']]]></default>
       <summary>Keyboard shortcut that opens the Copilot panel</summary>
     </key>
+    <key name="voice-command-shortcut" type="as">
+      <default><![CDATA[['<Super><Shift>c']]]></default>
+      <summary>Keyboard shortcut that starts or stops a spoken request</summary>
+    </key>
+    <key name="dictation-shortcut" type="as">
+      <default><![CDATA[['<Super>d']]]></default>
+      <summary>Keyboard shortcut that starts or stops dictation into the focused app</summary>
+    </key>
   </schema>
 </schemalist>
