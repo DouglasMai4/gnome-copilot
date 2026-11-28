@@ -16,12 +16,16 @@ pub fn model_path(model: &Model) -> PathBuf {
 }
 
 pub fn is_installed(model: &Model) -> bool {
-    let Ok(meta) = std::fs::metadata(model_path(model)) else { return false };
+    let Ok(meta) = std::fs::metadata(model_path(model)) else {
+        return false;
+    };
     meta.is_file() && (model.artifact.size == 0 || meta.len() == model.artifact.size)
 }
 
 pub fn engine_path() -> PathBuf {
-    paths::engine_dir().join(catalog::ENGINE_VERSION).join(catalog::ENGINE_LIB)
+    paths::engine_dir()
+        .join(catalog::ENGINE_VERSION)
+        .join(catalog::ENGINE_LIB)
 }
 
 pub fn engine_installed() -> bool {
@@ -83,7 +87,10 @@ pub async fn ensure_engine(client: &reqwest::Client) -> Result<PathBuf> {
     if target.is_file() {
         return Ok(target);
     }
-    let dir = target.parent().context("caminho do motor inválido")?.to_path_buf();
+    let dir = target
+        .parent()
+        .context("caminho do motor inválido")?
+        .to_path_buf();
     let wheel = dir.join(catalog::ENGINE.file_name());
     download(client, &catalog::ENGINE, &wheel, |_, _| {}).await?;
 

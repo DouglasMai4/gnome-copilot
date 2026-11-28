@@ -43,7 +43,11 @@ impl Agent {
             engine.set_threads(threads);
             engine.load_weights(weights)?;
             engine.init("", tools)?;
-            self.loaded = Some(Loaded { engine, model: model_id.into(), tools: names });
+            self.loaded = Some(Loaded {
+                engine,
+                model: model_id.into(),
+                tools: names,
+            });
         } else if let Some(l) = self.loaded.as_mut().filter(|l| l.tools != names) {
             l.engine.init("", tools)?;
             l.tools = names;
@@ -93,7 +97,9 @@ pub fn decide(action: &actions::Action, confidence: Option<f32>, cfg: &Config) -
     if confidence.is_some_and(|c| c < cfg.confidence_floor) {
         return Decision::Suggest;
     }
-    if action.risk == Risk::Sensitive && (cfg.confirm_sensitive || actions::always_confirm(action.name)) {
+    if action.risk == Risk::Sensitive
+        && (cfg.confirm_sensitive || actions::always_confirm(action.name))
+    {
         return Decision::Confirm;
     }
     Decision::Run
@@ -160,7 +166,11 @@ pub async fn run_item(item: &mut Item, call: &FunctionCall) {
 }
 
 pub fn enabled_tools(cfg: &Config) -> Vec<Tool> {
-    actions::ACTIONS.iter().filter(|a| cfg.action_enabled(a.name)).map(|a| a.tool()).collect()
+    actions::ACTIONS
+        .iter()
+        .filter(|a| cfg.action_enabled(a.name))
+        .map(|a| a.tool())
+        .collect()
 }
 
 pub fn ground(query: &str, completion: &Completion) -> Vec<(FunctionCall, Option<f32>)> {
@@ -168,7 +178,8 @@ pub fn ground(query: &str, completion: &Completion) -> Vec<(FunctionCall, Option
         .into_iter()
         .map(|mut call| {
             crate::hints::refine(query, &mut call);
-            let confidence = if crate::hints::triggered(query, &call.name) || resolves_to_app(&call) {
+            let confidence = if crate::hints::triggered(query, &call.name) || resolves_to_app(&call)
+            {
                 Some(1.0)
             } else {
                 completion.confidence
@@ -180,7 +191,11 @@ pub fn ground(query: &str, completion: &Completion) -> Vec<(FunctionCall, Option
 
 fn resolves_to_app(call: &FunctionCall) -> bool {
     call.name == "open_app"
-        && call.arguments.get("name").and_then(Value::as_str).is_some_and(|n| crate::apps::find(n).is_some())
+        && call
+            .arguments
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|n| crate::apps::find(n).is_some())
 }
 
 pub fn dedupe(calls: Vec<FunctionCall>) -> Vec<FunctionCall> {
@@ -199,7 +214,10 @@ mod tests {
     use serde_json::json;
 
     fn call(name: &str, args: Value) -> FunctionCall {
-        FunctionCall { name: name.into(), arguments: args.as_object().unwrap().clone() }
+        FunctionCall {
+            name: name.into(),
+            arguments: args.as_object().unwrap().clone(),
+        }
     }
 
     #[test]
@@ -210,7 +228,10 @@ mod tests {
         assert_eq!(decide(safe, Some(0.9), &cfg), Decision::Run);
         assert_eq!(decide(safe, Some(0.35), &cfg), Decision::Suggest);
         assert_eq!(decide(sensitive, Some(0.9), &cfg), Decision::Confirm);
-        let relaxed = Config { confirm_sensitive: false, ..Config::default() };
+        let relaxed = Config {
+            confirm_sensitive: false,
+            ..Config::default()
+        };
         assert_eq!(decide(sensitive, Some(0.9), &relaxed), Decision::Run);
         let command = actions::find("run_command").unwrap();
         assert_eq!(decide(command, Some(0.99), &relaxed), Decision::Confirm);
@@ -219,12 +240,22 @@ mod tests {
     #[test]
     fn items() {
         let cfg = Config::default();
-        let i = plan_item(0, &call("set_dark_mode", json!({"enabled": true})), Some(0.6), &cfg);
+        let i = plan_item(
+            0,
+            &call("set_dark_mode", json!({"enabled": true})),
+            Some(0.6),
+            &cfg,
+        );
         assert_eq!(i.status, Status::Done);
         assert_eq!(i.title, "Ativar estilo escuro");
         let i = plan_item(0, &call("take_screenshot", json!({})), Some(0.9), &cfg);
         assert_eq!(i.status, Status::Shell);
-        let i = plan_item(0, &call("run_command", json!({"command": "ls"})), Some(0.9), &cfg);
+        let i = plan_item(
+            0,
+            &call("run_command", json!({"command": "ls"})),
+            Some(0.9),
+            &cfg,
+        );
         assert_eq!(i.status, Status::Failed, "disabled by default");
         let i = plan_item(0, &call("set_volume", json!({})), Some(0.9), &cfg);
         assert_eq!(i.status, Status::Failed);
@@ -272,7 +303,6 @@ mod eval {
         ("desliga o computador", "power"),
         ("reinicia o pc", "power"),
         ("sair da sessão", "power"),
-
         ("qual a capital da frança?", "-"),
         ("me conta uma piada", "-"),
         ("quanto é 2 mais 2", "-"),
@@ -290,7 +320,9 @@ mod eval {
         let mut agent = Agent::default();
         let mut hits = 0;
         for (query, expected) in CASES {
-            let c = agent.propose(lib.as_ref(), "needle3", weights.as_ref(), 0, &tools, query).unwrap();
+            let c = agent
+                .propose(lib.as_ref(), "needle3", weights.as_ref(), 0, &tools, query)
+                .unwrap();
             let grounded = ground(query, &c);
             let first = grounded.first();
             let got = first.map(|(f, _)| f.name.as_str()).unwrap_or("-");
@@ -302,8 +334,17 @@ mod eval {
                 got == *expected && conf >= Config::default().confidence_floor
             };
             hits += ok as usize;
-            let args = first.map(|(f, _)| serde_json::to_string(&f.arguments).unwrap()).unwrap_or_default();
-            println!("{} {:<40} {:<18} {:.2} {}", if ok { "✓" } else { "✗" }, query, got, conf, args);
+            let args = first
+                .map(|(f, _)| serde_json::to_string(&f.arguments).unwrap())
+                .unwrap_or_default();
+            println!(
+                "{} {:<40} {:<18} {:.2} {}",
+                if ok { "✓" } else { "✗" },
+                query,
+                got,
+                conf,
+                args
+            );
         }
         println!("accuracy: {hits}/{}", CASES.len());
     }

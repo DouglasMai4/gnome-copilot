@@ -31,15 +31,33 @@ pub fn build_window(app: &adw::Application, page: &str) -> adw::ApplicationWindo
     let stack = adw::ViewStack::new();
 
     let general = general_page();
-    stack.add_titled_with_icon(&general, Some("general"), "Geral", "preferences-system-symbolic");
+    stack.add_titled_with_icon(
+        &general,
+        Some("general"),
+        "Geral",
+        "preferences-system-symbolic",
+    );
 
     let models_page = adw::PreferencesPage::new();
-    stack.add_titled_with_icon(&models_page, Some("models"), "Modelos", "folder-download-symbolic");
+    stack.add_titled_with_icon(
+        &models_page,
+        Some("models"),
+        "Modelos",
+        "folder-download-symbolic",
+    );
 
     let actions_page = adw::PreferencesPage::new();
-    stack.add_titled_with_icon(&actions_page, Some("actions"), "Ações", "system-run-symbolic");
+    stack.add_titled_with_icon(
+        &actions_page,
+        Some("actions"),
+        "Ações",
+        "system-run-symbolic",
+    );
 
-    let switcher = adw::ViewSwitcher::builder().stack(&stack).policy(adw::ViewSwitcherPolicy::Wide).build();
+    let switcher = adw::ViewSwitcher::builder()
+        .stack(&stack)
+        .policy(adw::ViewSwitcherPolicy::Wide)
+        .build();
     let header = adw::HeaderBar::builder().title_widget(&switcher).build();
     let toasts = adw::ToastOverlay::new();
     toasts.set_child(Some(&stack));
@@ -68,8 +86,16 @@ pub fn build_window(app: &adw::Application, page: &str) -> adw::ApplicationWindo
         progress: RefCell::default(),
         daemon: RefCell::default(),
     });
-    placeholder(&ui.models_page, &ui.models_groups, "Conectando ao serviço do Copilot…");
-    placeholder(&ui.actions_page, &ui.actions_groups, "Conectando ao serviço do Copilot…");
+    placeholder(
+        &ui.models_page,
+        &ui.models_groups,
+        "Conectando ao serviço do Copilot…",
+    );
+    placeholder(
+        &ui.actions_page,
+        &ui.actions_groups,
+        "Conectando ao serviço do Copilot…",
+    );
 
     glib::spawn_future_local(connect(ui));
     window
@@ -85,7 +111,10 @@ async fn connect(ui: Rc<Ui>) {
             refresh_actions(ui).await;
         }
         Err(e) => {
-            let text = format!("Não consegui falar com o serviço do Copilot ({})", daemon::error_text(&e));
+            let text = format!(
+                "Não consegui falar com o serviço do Copilot ({})",
+                daemon::error_text(&e)
+            );
             placeholder(&ui.models_page, &ui.models_groups, &text);
             placeholder(&ui.actions_page, &ui.actions_groups, &text);
         }
@@ -119,12 +148,20 @@ fn clear(page: &adw::PreferencesPage, groups: &RefCell<Vec<adw::PreferencesGroup
     }
 }
 
-fn add(page: &adw::PreferencesPage, groups: &RefCell<Vec<adw::PreferencesGroup>>, group: adw::PreferencesGroup) {
+fn add(
+    page: &adw::PreferencesPage,
+    groups: &RefCell<Vec<adw::PreferencesGroup>>,
+    group: adw::PreferencesGroup,
+) {
     page.add(&group);
     groups.borrow_mut().push(group);
 }
 
-fn placeholder(page: &adw::PreferencesPage, groups: &RefCell<Vec<adw::PreferencesGroup>>, text: &str) {
+fn placeholder(
+    page: &adw::PreferencesPage,
+    groups: &RefCell<Vec<adw::PreferencesGroup>>,
+    text: &str,
+) {
     clear(page, groups);
     let group = adw::PreferencesGroup::new();
     let row = adw::ActionRow::builder().title(text).build();
@@ -135,25 +172,60 @@ fn placeholder(page: &adw::PreferencesPage, groups: &RefCell<Vec<adw::Preference
 
 fn extension_settings() -> Option<gio::Settings> {
     let lookup = |source: &gio::SettingsSchemaSource| source.lookup(EXTENSION_SCHEMA, true);
-    if let Some(schema) = gio::SettingsSchemaSource::default().as_ref().and_then(lookup) {
-        return Some(gio::Settings::new_full(&schema, None::<&gio::SettingsBackend>, None));
+    if let Some(schema) = gio::SettingsSchemaSource::default()
+        .as_ref()
+        .and_then(lookup)
+    {
+        return Some(gio::Settings::new_full(
+            &schema,
+            None::<&gio::SettingsBackend>,
+            None,
+        ));
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or(home.join(".local/share"));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or(home.join(".local/share"));
     let candidates = [
-        data_home.join("gnome-shell/extensions").join(EXTENSION_UUID).join("schemas"),
-        PathBuf::from("/usr/share/gnome-shell/extensions").join(EXTENSION_UUID).join("schemas"),
+        data_home
+            .join("gnome-shell/extensions")
+            .join(EXTENSION_UUID)
+            .join("schemas"),
+        PathBuf::from("/usr/share/gnome-shell/extensions")
+            .join(EXTENSION_UUID)
+            .join("schemas"),
     ];
     candidates.iter().find_map(|dir| {
-        let source = gio::SettingsSchemaSource::from_directory(dir, gio::SettingsSchemaSource::default().as_ref(), false).ok()?;
+        let source = gio::SettingsSchemaSource::from_directory(
+            dir,
+            gio::SettingsSchemaSource::default().as_ref(),
+            false,
+        )
+        .ok()?;
         let schema = lookup(&source)?;
-        Some(gio::Settings::new_full(&schema, None::<&gio::SettingsBackend>, None))
+        Some(gio::Settings::new_full(
+            &schema,
+            None::<&gio::SettingsBackend>,
+            None,
+        ))
     })
 }
 
-fn bind_combo(row: &adw::ComboRow, settings: &gio::Settings, key: &'static str, nicks: &'static [&'static str]) {
+fn bind_combo(
+    row: &adw::ComboRow,
+    settings: &gio::Settings,
+    key: &'static str,
+    nicks: &'static [&'static str],
+) {
     let current = settings.string(key);
-    row.set_selected(nicks.iter().position(|n| *n == current.as_str()).unwrap_or(0) as u32);
+    row.set_selected(
+        nicks
+            .iter()
+            .position(|n| *n == current.as_str())
+            .unwrap_or(0) as u32,
+    );
     let s = settings.clone();
     row.connect_selected_notify(move |row| {
         if let Some(nick) = nicks.get(row.selected() as usize) {
@@ -164,9 +236,10 @@ fn bind_combo(row: &adw::ComboRow, settings: &gio::Settings, key: &'static str, 
     settings.connect_changed(Some(key), move |s, _| {
         let value = s.string(key);
         if let Some(i) = nicks.iter().position(|n| *n == value.as_str())
-            && r.selected() != i as u32 {
-                r.set_selected(i as u32);
-            }
+            && r.selected() != i as u32
+        {
+            r.set_selected(i as u32);
+        }
     });
 }
 
@@ -183,7 +256,11 @@ fn general_page() -> adw::PreferencesPage {
         Some(settings) => {
             let mode = adw::ComboRow::builder()
                 .title("Abrir pelo")
-                .model(&gtk::StringList::new(&["Notch na lateral da tela", "Ícone na barra superior", "Notch e ícone"]))
+                .model(&gtk::StringList::new(&[
+                    "Notch na lateral da tela",
+                    "Ícone na barra superior",
+                    "Notch e ícone",
+                ]))
                 .build();
             bind_combo(&mode, &settings, "trigger-mode", &["notch", "tray", "both"]);
             access.add(&mode);
@@ -202,9 +279,18 @@ fn general_page() -> adw::PreferencesPage {
             settings.connect_changed(Some("trigger-mode"), move |s, _| update_side(s));
             access.add(&side);
 
-            let accel = settings.strv("toggle-shortcut").first().map(|s| s.to_string()).unwrap_or_default();
+            let accel = settings
+                .strv("toggle-shortcut")
+                .first()
+                .map(|s| s.to_string())
+                .unwrap_or_default();
             let shortcut = adw::ActionRow::builder().title("Atalho de teclado").build();
-            shortcut.add_suffix(&gtk::ShortcutLabel::builder().accelerator(accel).valign(gtk::Align::Center).build());
+            shortcut.add_suffix(
+                &gtk::ShortcutLabel::builder()
+                    .accelerator(accel)
+                    .valign(gtk::Align::Center)
+                    .build(),
+            );
             access.add(&shortcut);
         }
         None => {
@@ -217,7 +303,9 @@ fn general_page() -> adw::PreferencesPage {
         }
     }
 
-    let privacy = adw::PreferencesGroup::builder().title("Privacidade").build();
+    let privacy = adw::PreferencesGroup::builder()
+        .title("Privacidade")
+        .build();
     let local = adw::ActionRow::builder()
         .title("Tudo roda no seu computador")
         .subtitle("Seus pedidos nunca saem desta máquina. A internet é usada só para baixar modelos do Hugging Face.")
@@ -238,7 +326,9 @@ fn size_text(bytes: u64) -> String {
 }
 
 async fn refresh_models(ui: Rc<Ui>) {
-    let Some(d) = ui.daemon.borrow().clone() else { return };
+    let Some(d) = ui.daemon.borrow().clone() else {
+        return;
+    };
     let models = match d.models().await {
         Ok(m) => m,
         Err(e) => {
@@ -260,7 +350,11 @@ async fn refresh_models(ui: Rc<Ui>) {
 
     for m in &models {
         let row = model_row(&ui, &d, m);
-        if m.supported { available.add(&row) } else { soon.add(&row) }
+        if m.supported {
+            available.add(&row)
+        } else {
+            soon.add(&row)
+        }
     }
     add(&ui.models_page, &ui.models_groups, available);
     add(&ui.models_page, &ui.models_groups, soon);
@@ -271,7 +365,10 @@ fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
         s if s.is_empty() => m.summary.clone(),
         s => format!("{} · {s}", m.summary),
     };
-    let row = adw::ActionRow::builder().title(&m.name).subtitle(&subtitle).build();
+    let row = adw::ActionRow::builder()
+        .title(&m.name)
+        .subtitle(&subtitle)
+        .build();
     let icon = match m.kind.as_str() {
         "speech" => "audio-input-microphone-symbolic",
         "vision" => "view-reveal-symbolic",
@@ -280,14 +377,21 @@ fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
     row.add_prefix(&gtk::Image::from_icon_name(icon));
 
     if !m.supported {
-        let tag = gtk::Label::builder().label("Em breve").valign(gtk::Align::Center).build();
+        let tag = gtk::Label::builder()
+            .label("Em breve")
+            .valign(gtk::Align::Center)
+            .build();
         tag.add_css_class("dim-label");
         row.add_suffix(&tag);
         return row;
     }
 
     if let Some(progress) = m.progress {
-        let bar = gtk::ProgressBar::builder().fraction(progress).valign(gtk::Align::Center).width_request(120).build();
+        let bar = gtk::ProgressBar::builder()
+            .fraction(progress)
+            .valign(gtk::Align::Center)
+            .width_request(120)
+            .build();
         let label = gtk::Label::builder()
             .label(format!("{}%", (progress * 100.0).round()))
             .width_chars(4)
@@ -302,7 +406,10 @@ fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
     }
 
     if !m.installed {
-        let button = gtk::Button::builder().label("Baixar").valign(gtk::Align::Center).build();
+        let button = gtk::Button::builder()
+            .label("Baixar")
+            .valign(gtk::Align::Center)
+            .build();
         button.add_css_class("suggested-action");
         button.add_css_class("pill");
         let (ui2, d2, id) = (ui.clone(), d.clone(), m.id.clone());
@@ -321,11 +428,17 @@ fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
     }
 
     if m.active {
-        let tag = gtk::Label::builder().label("Em uso").valign(gtk::Align::Center).build();
+        let tag = gtk::Label::builder()
+            .label("Em uso")
+            .valign(gtk::Align::Center)
+            .build();
         tag.add_css_class("dim-label");
         row.add_suffix(&tag);
     } else {
-        let use_button = gtk::Button::builder().label("Usar").valign(gtk::Align::Center).build();
+        let use_button = gtk::Button::builder()
+            .label("Usar")
+            .valign(gtk::Align::Center)
+            .build();
         use_button.add_css_class("pill");
         let (ui2, d2, id) = (ui.clone(), d.clone(), m.id.clone());
         use_button.connect_clicked(move |_| {
@@ -375,7 +488,9 @@ fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
 }
 
 async fn refresh_actions(ui: Rc<Ui>) {
-    let Some(d) = ui.daemon.borrow().clone() else { return };
+    let Some(d) = ui.daemon.borrow().clone() else {
+        return;
+    };
     let actions = match d.actions().await {
         Ok(a) => a,
         Err(e) => {
@@ -416,7 +531,10 @@ async fn refresh_actions(ui: Rc<Ui>) {
         } else {
             ""
         };
-        let row = adw::SwitchRow::builder().title(&a.label).active(a.enabled).build();
+        let row = adw::SwitchRow::builder()
+            .title(&a.label)
+            .active(a.enabled)
+            .build();
         if !subtitle.is_empty() {
             row.set_subtitle(subtitle);
         }

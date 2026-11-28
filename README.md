@@ -52,24 +52,24 @@ Open the preferences from the gear icon in the panel, or run `copilot-settings`.
 
 ## Usage
 
-| Request (PT or EN) | What happens |
-| --- | --- |
-| `abre o firefox` / `open firefox` | Launches the app |
-| `configurações de wi-fi` | Opens Settings › Wi-Fi |
-| `volume em 30%` | Sets the output volume |
-| `ativa o modo escuro` | Switches to dark style |
-| `tira um print` | Opens the screenshot tool |
-| `bloqueia a tela` | Asks for confirmation, then locks |
+| Request (PT or EN)                | What happens                      |
+| --------------------------------- | --------------------------------- |
+| `abre o firefox` / `open firefox` | Launches the app                  |
+| `configurações de wi-fi`          | Opens Settings › Wi-Fi            |
+| `volume em 30%`                   | Sets the output volume            |
+| `ativa o modo escuro`             | Switches to dark style            |
+| `tira um print`                   | Opens the screenshot tool         |
+| `bloqueia a tela`                 | Asks for confirmation, then locks |
 
 ## How it works
 
-| Component | Path | Role |
-| --- | --- | --- |
-| `copilotd` | `crates/copilotd` | Daemon on the session bus (`io.github.GnomeCopilot`), started on demand. Downloads models, runs Needle, executes actions |
-| `cactus` | `crates/cactus` | Safe bindings to `libcactus.so`, loaded at runtime |
-| `copilot-core` | `crates/copilot-core` | Model catalog (pinned revisions and checksums), config, paths |
-| `copilot-settings` | `crates/copilot-settings` | Preferences app |
-| Shell extension | `extension/` | Notch, top bar icon and chat panel |
+| Component          | Path                      | Role                                                                                                                     |
+| ------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `copilotd`         | `crates/copilotd`         | Daemon on the session bus (`io.github.GnomeCopilot`), started on demand. Downloads models, runs Needle, executes actions |
+| `cactus`           | `crates/cactus`           | Safe bindings to `libcactus.so`, loaded at runtime                                                                       |
+| `copilot-core`     | `crates/copilot-core`     | Model catalog (pinned revisions and checksums), config, paths                                                            |
+| `copilot-settings` | `crates/copilot-settings` | Preferences app                                                                                                          |
+| Shell extension    | `extension/`              | Notch, top bar icon and chat panel                                                                                       |
 
 Data locations:
 

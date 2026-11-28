@@ -63,7 +63,10 @@ impl Service {
             config.active_model = None;
         }
         Self {
-            state: Arc::new(Mutex::new(State { config, ..State::default() })),
+            state: Arc::new(Mutex::new(State {
+                config,
+                ..State::default()
+            })),
             agent: Arc::default(),
             http: models::client(),
         }
@@ -87,16 +90,27 @@ impl Service {
             let service = self.clone();
             let emitter2 = emitter.clone();
             let id2 = id.clone();
-            models::download(&self.http, &model.artifact, &models::model_path(model), move |done, total| {
-                let fraction = if total > 0 { done as f64 / total as f64 } else { 0.0 };
+            models::download(
+                &self.http,
+                &model.artifact,
+                &models::model_path(model),
+                move |done, total| {
+                    let fraction = if total > 0 {
+                        done as f64 / total as f64
+                    } else {
+                        0.0
+                    };
 
-                if fraction - last >= 0.01 || fraction >= 1.0 {
-                    last = fraction;
-                    service.state().downloads.insert(id2.clone(), fraction);
-                    let (e, i) = (emitter2.clone(), id2.clone());
-                    tokio::spawn(async move { Service::download_progress(&e, &i, fraction).await.ok() });
-                }
-            })
+                    if fraction - last >= 0.01 || fraction >= 1.0 {
+                        last = fraction;
+                        service.state().downloads.insert(id2.clone(), fraction);
+                        let (e, i) = (emitter2.clone(), id2.clone());
+                        tokio::spawn(async move {
+                            Service::download_progress(&e, &i, fraction).await.ok()
+                        });
+                    }
+                },
+            )
             .await
         }
         .await;
@@ -104,17 +118,26 @@ impl Service {
         {
             let mut st = self.state();
             st.downloads.remove(&id);
-            if result.is_ok() && model.kind == ModelKind::Actions && st.config.active_model.is_none() {
+            if result.is_ok()
+                && model.kind == ModelKind::Actions
+                && st.config.active_model.is_none()
+            {
                 st.config.active_model = Some(id.clone());
                 st.save();
             }
         }
-        let error = result.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default();
+        let error = result
+            .as_ref()
+            .err()
+            .map(|e| format!("{e:#}"))
+            .unwrap_or_default();
         match &result {
             Ok(()) => info!("downloaded {id}"),
             Err(_) => warn!("download of {id} failed: {error}"),
         }
-        Self::download_finished(&emitter, &id, result.is_ok(), &error).await.ok();
+        Self::download_finished(&emitter, &id, result.is_ok(), &error)
+            .await
+            .ok();
         self.notify(&emitter).await;
     }
 }
@@ -176,14 +199,20 @@ impl Service {
             })
         };
         let grounded = agent::ground(&text, &completion);
-        let understood = grounded.iter().any(|(_, c)| c.is_none_or(|c| c >= agent::NOT_UNDERSTOOD));
+        let understood = grounded
+            .iter()
+            .any(|(_, c)| c.is_none_or(|c| c >= agent::NOT_UNDERSTOOD));
         if !completion.is_call() || !understood {
             let message = completion
                 .response
                 .filter(|r| !r.trim().is_empty())
-                .unwrap_or_else(|| "Tente algo como “abrir o Firefox” ou “ativar o estilo escuro”.".into());
+                .unwrap_or_else(|| {
+                    "Tente algo como “abrir o Firefox” ou “ativar o estilo escuro”.".into()
+                });
             let total = started.elapsed().as_millis() as u64;
-            return Ok(reply(json!({"id": "", "items": [], "message": message, "stats": stats(total)})));
+            return Ok(reply(
+                json!({"id": "", "items": [], "message": message, "stats": stats(total)}),
+            ));
         }
 
         let mut items: Vec<Item> = Vec::new();
@@ -192,7 +221,9 @@ impl Service {
             let mut item = agent::plan_item(i as u32, call, *confidence, &cfg);
             match item.status {
                 Status::Done => agent::run_item(&mut item, call).await,
-                Status::NeedsConfirmation | Status::Suggestion => waiting.push((i as u32, call.clone())),
+                Status::NeedsConfirmation | Status::Suggestion => {
+                    waiting.push((i as u32, call.clone()))
+                }
                 Status::Shell | Status::Failed => {}
             }
             items.push(item);
@@ -211,14 +242,22 @@ impl Service {
             id
         };
         let total = started.elapsed().as_millis() as u64;
-        Ok(reply(json!({"id": id, "items": items, "message": "", "stats": stats(total)})))
+        Ok(reply(
+            json!({"id": id, "items": items, "message": "", "stats": stats(total)}),
+        ))
     }
 
     async fn confirm(&self, id: String, index: u32) -> fdo::Result<String> {
         let call = {
             let mut st = self.state();
-            let list = st.pending.get_mut(&id).ok_or_else(|| err("esse pedido expirou"))?;
-            let pos = list.iter().position(|(i, _)| *i == index).ok_or_else(|| err("ação não encontrada"))?;
+            let list = st
+                .pending
+                .get_mut(&id)
+                .ok_or_else(|| err("esse pedido expirou"))?;
+            let pos = list
+                .iter()
+                .position(|(i, _)| *i == index)
+                .ok_or_else(|| err("ação não encontrada"))?;
             let (_, call) = list.remove(pos);
             if list.is_empty() {
                 st.pending.remove(&id);
@@ -298,7 +337,10 @@ impl Service {
                 st.save();
             }
         }
-        self.agent.lock().unwrap_or_else(|e| e.into_inner()).unload();
+        self.agent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .unload();
         models::remove(model).map_err(|e| err(e.to_string()))?;
         self.notify(&emitter).await;
         Ok(())
@@ -369,8 +411,17 @@ impl Service {
     async fn models_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(signal)]
-    async fn download_progress(emitter: &SignalEmitter<'_>, id: &str, fraction: f64) -> zbus::Result<()>;
+    async fn download_progress(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        fraction: f64,
+    ) -> zbus::Result<()>;
 
     #[zbus(signal)]
-    async fn download_finished(emitter: &SignalEmitter<'_>, id: &str, ok: bool, error: &str) -> zbus::Result<()>;
+    async fn download_finished(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        ok: bool,
+        error: &str,
+    ) -> zbus::Result<()>;
 }

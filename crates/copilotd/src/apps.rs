@@ -17,11 +17,16 @@ fn application_dirs() -> Vec<PathBuf> {
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local/share"));
-    let data_dirs = std::env::var("XDG_DATA_DIRS")
-        .unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    let data_dirs =
+        std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     let mut dirs = vec![data_home.join("applications")];
     dirs.push(data_home.join("flatpak/exports/share/applications"));
-    dirs.extend(data_dirs.split(':').filter(|d| !d.is_empty()).map(|d| Path::new(d).join("applications")));
+    dirs.extend(
+        data_dirs
+            .split(':')
+            .filter(|d| !d.is_empty())
+            .map(|d| Path::new(d).join("applications")),
+    );
     dirs.push(PathBuf::from("/var/lib/flatpak/exports/share/applications"));
     dirs
 }
@@ -32,7 +37,10 @@ fn locales() -> Vec<String> {
         .unwrap_or_default();
     let base = raw.split('.').next().unwrap_or("").to_string();
     let lang = base.split('_').next().unwrap_or("").to_string();
-    [base, lang].into_iter().filter(|s| !s.is_empty() && s != "C").collect()
+    [base, lang]
+        .into_iter()
+        .filter(|s| !s.is_empty() && s != "C")
+        .collect()
 }
 
 fn parse(path: &Path, id: String, locales: &[String]) -> Option<App> {
@@ -49,7 +57,8 @@ fn parse(path: &Path, id: String, locales: &[String]) -> Option<App> {
             continue;
         }
         if let Some((k, v)) = line.split_once('=') {
-            get.entry(k.trim().to_string()).or_insert_with(|| v.trim().to_string());
+            get.entry(k.trim().to_string())
+                .or_insert_with(|| v.trim().to_string());
         }
     }
     if get.get("Type").map(String::as_str) != Some("Application")
@@ -72,7 +81,12 @@ fn parse(path: &Path, id: String, locales: &[String]) -> Option<App> {
     }
     let mut keywords: Vec<String> = localized("Keywords")
         .split(';')
-        .chain(get.get("Keywords").map(String::as_str).unwrap_or("").split(';'))
+        .chain(
+            get.get("Keywords")
+                .map(String::as_str)
+                .unwrap_or("")
+                .split(';'),
+        )
         .filter(|k| !k.is_empty())
         .map(normalize)
         .collect();
@@ -98,11 +112,17 @@ pub fn all() -> Vec<App> {
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
     for dir in application_dirs() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            let Some(file) = path.file_name().and_then(|f| f.to_str()) else { continue };
-            let Some(id) = file.strip_suffix(".desktop") else { continue };
+            let Some(file) = path.file_name().and_then(|f| f.to_str()) else {
+                continue;
+            };
+            let Some(id) = file.strip_suffix(".desktop") else {
+                continue;
+            };
 
             if !seen.insert(id.to_string()) {
                 continue;
@@ -161,7 +181,6 @@ pub fn best_match(apps: &[App], query: &str) -> Option<App> {
     apps.iter()
         .map(|a| (score(a, &query), a))
         .filter(|(s, _)| *s > 0)
-
         .max_by(|(sa, a), (sb, b)| sa.cmp(sb).then(b.name.len().cmp(&a.name.len())))
         .map(|(_, a)| a.clone())
 }
@@ -188,10 +207,30 @@ mod tests {
     #[test]
     fn matches_by_name_id_and_keyword() {
         let apps = vec![
-            app("org.mozilla.firefox", "Firefox", "Web Browser", &["internet", "navegador"]),
-            app("org.gnome.Nautilus", "Arquivos", "File Manager", &["pasta", "folder"]),
-            app("org.gnome.Ptyxis", "Terminal", "Terminal", &["shell", "console"]),
-            app("org.gnome.TextEditor", "Editor de texto", "Text Editor", &[]),
+            app(
+                "org.mozilla.firefox",
+                "Firefox",
+                "Web Browser",
+                &["internet", "navegador"],
+            ),
+            app(
+                "org.gnome.Nautilus",
+                "Arquivos",
+                "File Manager",
+                &["pasta", "folder"],
+            ),
+            app(
+                "org.gnome.Ptyxis",
+                "Terminal",
+                "Terminal",
+                &["shell", "console"],
+            ),
+            app(
+                "org.gnome.TextEditor",
+                "Editor de texto",
+                "Text Editor",
+                &[],
+            ),
         ];
         assert_eq!(best_match(&apps, "firefox").unwrap().name, "Firefox");
         assert_eq!(best_match(&apps, "Navegador").unwrap().name, "Firefox");

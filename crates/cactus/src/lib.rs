@@ -141,8 +141,15 @@ impl Engine {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         if code < 0 {
-            let message = if written.is_empty() { self.last_error_message() } else { written };
-            return Err(Error::Engine { call: "cactus_complete", message });
+            let message = if written.is_empty() {
+                self.last_error_message()
+            } else {
+                written
+            };
+            return Err(Error::Engine {
+                call: "cactus_complete",
+                message,
+            });
         }
         Ok(written)
     }
@@ -155,11 +162,16 @@ impl Engine {
         }
 
         // SAFETY: non-null and NUL-terminated; valid until the next engine call.
-        unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+        unsafe { CStr::from_ptr(ptr) }
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn engine_error(&self, call: &'static str) -> Error {
-        Error::Engine { call, message: self.last_error_message() }
+        Error::Engine {
+            call,
+            message: self.last_error_message(),
+        }
     }
 }
 

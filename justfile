@@ -25,6 +25,11 @@ schemas:
 test:
     cargo test --workspace
 
+# Format Rust and the Shell extension
+fmt:
+    cargo fmt --all
+    npx --yes prettier@3.9.6 --write 'extension/**/*.js' 'tools/**/*.js' README.md PRODUCT.md
+
 # Measure intent accuracy with the installed model
 eval:
     CACTUS_LIB={{datadir}}/gnome-copilot/engine/4.1.4/libcactus.so \

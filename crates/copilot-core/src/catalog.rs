@@ -21,7 +21,10 @@ pub struct Artifact {
 
 impl Artifact {
     pub fn url(&self) -> String {
-        format!("https://huggingface.co/{}/resolve/{}/{}", self.repo, self.revision, self.file)
+        format!(
+            "https://huggingface.co/{}/resolve/{}/{}",
+            self.repo, self.revision, self.file
+        )
     }
 
     pub fn file_name(&self) -> &'static str {
@@ -111,7 +114,10 @@ mod tests {
             assert_eq!(m.artifact.revision.len(), 40);
             assert_eq!(m.artifact.sha256.len(), 64);
         }
-        assert_eq!(ENGINE.file_name(), "cactus_runtime-4.1.4-py3-none-manylinux2014_x86_64.whl");
+        assert_eq!(
+            ENGINE.file_name(),
+            "cactus_runtime-4.1.4-py3-none-manylinux2014_x86_64.whl"
+        );
         assert!(find("needle3").unwrap().supported);
     }
 }

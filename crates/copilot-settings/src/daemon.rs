@@ -73,24 +73,35 @@ impl Daemon {
     }
 
     pub async fn download(&self, id: &str) -> Result<(), glib::Error> {
-        self.call("Download", Some((id,).to_variant())).await.map(drop)
+        self.call("Download", Some((id,).to_variant()))
+            .await
+            .map(drop)
     }
 
     pub async fn remove(&self, id: &str) -> Result<(), glib::Error> {
-        self.call("RemoveModel", Some((id,).to_variant())).await.map(drop)
+        self.call("RemoveModel", Some((id,).to_variant()))
+            .await
+            .map(drop)
     }
 
     pub async fn set_active(&self, id: &str) -> Result<(), glib::Error> {
-        self.call("SetActiveModel", Some((id,).to_variant())).await.map(drop)
+        self.call("SetActiveModel", Some((id,).to_variant()))
+            .await
+            .map(drop)
     }
 
     pub async fn set_action_enabled(&self, name: &str, enabled: bool) -> Result<(), glib::Error> {
-        self.call("SetActionEnabled", Some((name, enabled).to_variant())).await.map(drop)
+        self.call("SetActionEnabled", Some((name, enabled).to_variant()))
+            .await
+            .map(drop)
     }
 
     pub async fn confirm_sensitive(&self) -> bool {
         let args = (INTERFACE, "ConfirmSensitive").to_variant();
-        match self.call("org.freedesktop.DBus.Properties.Get", Some(args)).await {
+        match self
+            .call("org.freedesktop.DBus.Properties.Get", Some(args))
+            .await
+        {
             Ok(v) => v
                 .get::<(Variant,)>()
                 .and_then(|(inner,)| inner.get::<bool>())
@@ -101,7 +112,9 @@ impl Daemon {
 
     pub async fn set_confirm_sensitive(&self, value: bool) -> Result<(), glib::Error> {
         let args = (INTERFACE, "ConfirmSensitive", value.to_variant()).to_variant();
-        self.call("org.freedesktop.DBus.Properties.Set", Some(args)).await.map(drop)
+        self.call("org.freedesktop.DBus.Properties.Set", Some(args))
+            .await
+            .map(drop)
     }
 
     pub fn on_event(&self, callback: impl Fn(Event) + 'static) {
@@ -110,7 +123,9 @@ impl Daemon {
             let params: Variant = values[3].get().ok()?;
             let event = match name.as_str() {
                 "ModelsChanged" => Some(Event::ModelsChanged),
-                "DownloadProgress" => params.get::<(String, f64)>().map(|(id, f)| Event::Progress(id, f)),
+                "DownloadProgress" => params
+                    .get::<(String, f64)>()
+                    .map(|(id, f)| Event::Progress(id, f)),
                 "DownloadFinished" => params
                     .get::<(String, bool, String)>()
                     .map(|(id, ok, err)| Event::Finished(id, ok, err)),
@@ -126,5 +141,8 @@ impl Daemon {
 
 pub fn error_text(e: &glib::Error) -> String {
     let msg = e.message();
-    msg.rsplit_once(": ").map(|(_, m)| m).unwrap_or(msg).to_string()
+    msg.rsplit_once(": ")
+        .map(|(_, m)| m)
+        .unwrap_or(msg)
+        .to_string()
 }

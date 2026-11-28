@@ -13,7 +13,9 @@ fn main() -> gtk::glib::ExitCode {
         .cloned()
         .unwrap_or_else(|| "general".into());
 
-    let app = adw::Application::builder().application_id(SETTINGS_APP_ID).build();
+    let app = adw::Application::builder()
+        .application_id(SETTINGS_APP_ID)
+        .build();
     app.connect_activate(move |app| {
         if let Some(window) = app.active_window() {
             window.present();
