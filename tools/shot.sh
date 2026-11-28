@@ -13,7 +13,7 @@ export PATH="$ROOT/target/release:$PATH" OUT SCRIPT="${SCRIPT:-}" SCHEME="${SCHE
 exec dbus-run-session -- bash -c '
   gsettings set org.gnome.shell enabled-extensions "[\"$UUID\", \"$DEV\"]"
   gsettings set org.gnome.shell disable-user-extensions false
-  gsettings set org.gnome.desktop.interface color-scheme "$([[ $SCHEME == dark ]] && echo prefer-dark || echo default)"
+  gsettings set org.gnome.desktop.interface color-scheme "$([[ $SCHEME == dark ]] && echo prefer-dark || echo prefer-light)"
   copilotd > "$OUT/copilotd.log" 2>&1 &
   gnome-shell --headless --virtual-monitor 1440x900 > "$OUT/shell.log" 2>&1 &
   SHELL_PID=$!

@@ -576,7 +576,11 @@ pub async fn execute(call: &FunctionCall) -> Result<String> {
         }
         "set_dark_mode" => {
             let on = bool_arg(a, "enabled")?;
-            let scheme = if on { "'prefer-dark'" } else { "'default'" };
+            let scheme = if on {
+                "'prefer-dark'"
+            } else {
+                "'prefer-light'"
+            };
             gsettings("org.gnome.desktop.interface", "color-scheme", scheme).await?;
             Ok(if on {
                 "Estilo escuro ativado"
