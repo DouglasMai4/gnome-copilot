@@ -34,6 +34,15 @@ type LastErrorFn = unsafe extern "C" fn() -> *const c_char;
 type InitFn = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char) -> c_int;
 type CompleteFn =
     unsafe extern "C" fn(*const c_char, *const f32, c_int, c_int, *mut c_char, c_int) -> c_int;
+type TranscribeFn = unsafe extern "C" fn(
+    *const f32,
+    c_int,
+    *const c_char,
+    *const c_char,
+    c_int,
+    *mut c_char,
+    c_int,
+) -> c_int;
 type SetThreadsFn = unsafe extern "C" fn(c_int);
 type ResetFn = unsafe extern "C" fn();
 
@@ -43,6 +52,7 @@ pub struct Engine {
     last_error: LastErrorFn,
     init: InitFn,
     complete: CompleteFn,
+    transcribe: TranscribeFn,
     set_threads: SetThreadsFn,
     reset: ResetFn,
     output: Vec<u8>,
@@ -72,6 +82,7 @@ impl Engine {
             last_error: symbol!(lib, "cactus_last_error"),
             init: symbol!(lib, "cactus_init"),
             complete: symbol!(lib, "cactus_complete"),
+            transcribe: symbol!(lib, "cactus_transcribe"),
             set_threads: symbol!(lib, "cactus_set_threads"),
             reset: symbol!(lib, "cactus_reset"),
             output: vec![0; OUTPUT_CAPACITY],
@@ -137,6 +148,31 @@ impl Engine {
                 self.output.len() as c_int,
             )
         };
+        self.read_output(code, "cactus_complete")
+    }
+
+    pub fn transcribe(&mut self, pcm: &[f32], language: &str) -> Result<Transcript> {
+        let language = CString::new(language)?;
+        self.output.fill(0);
+
+        // SAFETY: `pcm` and `output` pointers match their lengths; null keywords are allowed.
+        let code = unsafe {
+            (self.transcribe)(
+                pcm.as_ptr(),
+                pcm.len().min(i32::MAX as usize) as c_int,
+                language.as_ptr(),
+                ptr::null(),
+                0,
+                self.output.as_mut_ptr().cast(),
+                self.output.len() as c_int,
+            )
+        };
+        Ok(serde_json::from_str(
+            &self.read_output(code, "cactus_transcribe")?,
+        )?)
+    }
+
+    fn read_output(&self, code: c_int, call: &'static str) -> Result<String> {
         let written = CStr::from_bytes_until_nul(&self.output)
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
@@ -146,10 +182,7 @@ impl Engine {
             } else {
                 written
             };
-            return Err(Error::Engine {
-                call: "cactus_complete",
-                message,
-            });
+            return Err(Error::Engine { call, message });
         }
         Ok(written)
     }
@@ -219,9 +252,27 @@ impl Completion {
     }
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Transcript {
+    pub text: String,
+    pub language: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    static LIVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn open_tool() -> Tool {
+        Tool {
+            name: "open_app".into(),
+            description: "Open an installed application by name".into(),
+            parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
+            triggers: vec![],
+        }
+    }
 
     #[test]
     fn parses_real_envelope() {
@@ -249,17 +300,54 @@ mod tests {
         else {
             return;
         };
+        let _live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
         let mut engine = Engine::open(lib).unwrap();
         engine.load_weights(weights).unwrap();
         assert!(engine.models() & MODEL_TEXT != 0);
-        let tool = Tool {
-            name: "open_app".into(),
-            description: "Open an installed application by name".into(),
-            parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}),
-            triggers: vec![],
-        };
-        engine.init("", &[tool]).unwrap();
+        engine.init("", &[open_tool()]).unwrap();
         let c = engine.complete("open firefox", 128).unwrap();
         assert_eq!(c.function_calls[0].name, "open_app");
+    }
+
+    #[test]
+    fn parses_transcript() {
+        let t: Transcript =
+            serde_json::from_str(r#"{"text":" hello","language":"en","ttft_ms":12}"#).unwrap();
+        assert_eq!(t.text, " hello");
+        assert_eq!(t.language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn live_transcribe() {
+        let (Ok(lib), Ok(weights), Ok(pcm)) = (
+            std::env::var("CACTUS_LIB"),
+            std::env::var("WHISTLE_WEIGHTS"),
+            std::env::var("WHISTLE_PCM"),
+        ) else {
+            return;
+        };
+        let pcm: Vec<f32> = std::fs::read(pcm)
+            .unwrap()
+            .as_chunks()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let _live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut engine = Engine::open(lib).unwrap();
+        let needle = std::env::var("NEEDLE_WEIGHTS").ok();
+        if let Some(needle) = &needle {
+            engine.load_weights(needle).unwrap();
+            engine.init("", &[open_tool()]).unwrap();
+        }
+        engine.load_weights(weights).unwrap();
+        assert!(engine.models() & MODEL_SPEECH != 0);
+        let t = engine.transcribe(&pcm, "en").unwrap();
+        assert!(t.text.to_lowercase().contains("firefox"));
+        if needle.is_some() {
+            engine.reset();
+            let c = engine.complete(&t.text, 128).unwrap();
+            assert_eq!(c.function_calls[0].name, "open_app");
+        }
     }
 }
