@@ -268,7 +268,6 @@ export const CopilotPanel = GObject.registerClass(
         style_class: "copilot-scroll",
         hscrollbar_policy: St.PolicyType.NEVER,
         vscrollbar_policy: St.PolicyType.AUTOMATIC,
-        overlay_scrollbars: true,
         x_expand: true,
         y_expand: true,
       });

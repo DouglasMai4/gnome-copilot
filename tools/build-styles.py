@@ -116,6 +116,9 @@ TEMPLATE = string.Template("""
   max-height: 26em;
     -st-vfade-offset: 24px;
 }
+.copilot-scroll StScrollBar {
+  margin-left: 6px;
+}
 .copilot-body {
   spacing: 12px;
 }
