@@ -9,6 +9,7 @@ import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { Spinner } from "resource:///org/gnome/shell/ui/animation.js";
+import { getMixerControl } from "resource:///org/gnome/shell/ui/status/volume.js";
 
 import { errorMessage } from "./dbus.js";
 import { Mode } from "./voice.js";
@@ -44,36 +45,64 @@ const ACTION_ICONS = {
 };
 
 const SUGGESTIONS = [
-  {
+  () => ({
     label: "Abrir o terminal",
     query: "abrir o terminal",
     icon: "utilities-terminal-symbolic",
-  },
-  {
-    label: "Estilo escuro",
-    query: "ativar o estilo escuro",
-    icon: "dark-mode-symbolic",
-  },
-  {
-    label: "Volume em 50%",
-    query: "volume em 50%",
-    icon: "audio-volume-high-symbolic",
-  },
-  {
+  }),
+  ({ dark }) =>
+    dark
+      ? {
+          label: "Estilo claro",
+          query: "ativar o estilo claro",
+          icon: "weather-clear-symbolic",
+        }
+      : {
+          label: "Estilo escuro",
+          query: "ativar o estilo escuro",
+          icon: "dark-mode-symbolic",
+        },
+  ({ nightLight }) =>
+    nightLight
+      ? {
+          label: "Sem luz noturna",
+          query: "desligar a luz noturna",
+          icon: "night-light-disabled-symbolic",
+        }
+      : {
+          label: "Ligar luz noturna",
+          query: "ligar a luz noturna",
+          icon: "night-light-symbolic",
+        },
+  ({ muted }) =>
+    muted
+      ? {
+          label: "Ativar o som",
+          query: "tirar o mudo",
+          icon: "audio-volume-high-symbolic",
+        }
+      : {
+          label: "Silenciar",
+          query: "silenciar o som",
+          icon: "audio-volume-muted-symbolic",
+        },
+  () => ({
     label: "Tirar um print",
     query: "tirar um print",
     icon: "camera-photo-symbolic",
-  },
-  {
-    label: "Wi-Fi",
-    query: "abrir as configurações de wi-fi",
-    icon: "network-wireless-symbolic",
-  },
-  {
-    label: "Downloads",
-    query: "abrir a pasta downloads",
-    icon: "folder-download-symbolic",
-  },
+  }),
+  ({ doNotDisturb }) =>
+    doNotDisturb
+      ? {
+          label: "Notificações",
+          query: "desativar o não perturbe",
+          icon: "preferences-system-notifications-symbolic",
+        }
+      : {
+          label: "Não perturbe",
+          query: "ativar o não perturbe",
+          icon: "notifications-disabled-symbolic",
+        },
 ];
 
 function normalize(s) {
@@ -133,6 +162,16 @@ export const CopilotPanel = GObject.registerClass(
       this._downloadError = "";
       this._progress = 0;
       this._pending = new Set();
+      this._interface = new Gio.Settings({
+        schema_id: "org.gnome.desktop.interface",
+      });
+      this._color = new Gio.Settings({
+        schema_id: "org.gnome.settings-daemon.plugins.color",
+      });
+      this._notifications = new Gio.Settings({
+        schema_id: "org.gnome.desktop.notifications",
+      });
+      this._mixer = getMixerControl();
 
       this._buildHeader();
       this._buildBody();
@@ -313,30 +352,45 @@ export const CopilotPanel = GObject.registerClass(
         layout_manager: layout,
       });
       layout.hookup_style(grid);
-      SUGGESTIONS.forEach((s, i) => {
+      this._suggestionButtons = SUGGESTIONS.map((suggest, i) => {
         const button = new St.Button({
           style_class: "quick-toggle button copilot-suggestion",
           can_focus: true,
           x_expand: true,
-          accessible_name: s.label,
         });
         const box = new St.BoxLayout({ x_expand: true });
-        box.add_child(
-          new St.Icon({ icon_name: s.icon, style_class: "quick-toggle-icon" }),
-        );
-        const l = new St.Label({
-          text: s.label,
+        const icon = new St.Icon({ style_class: "quick-toggle-icon" });
+        const title = new St.Label({
           style_class: "quick-toggle-title",
           y_align: Clutter.ActorAlign.CENTER,
           x_expand: true,
         });
-        l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        box.add_child(l);
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        box.add_child(icon);
+        box.add_child(title);
         button.set_child(box);
-        button.connect("clicked", () => this._submit(s.query));
         layout.attach(button, i % 2, Math.floor(i / 2), 1, 1);
+        const entry = { button, icon, title, suggest, query: "" };
+        button.connect("clicked", () => this._submit(entry.query));
+        return entry;
       });
       return grid;
+    }
+
+    _refreshSuggestions() {
+      const state = {
+        dark: this._interface.get_string("color-scheme") === "prefer-dark",
+        nightLight: this._color.get_boolean("night-light-enabled"),
+        doNotDisturb: !this._notifications.get_boolean("show-banners"),
+        muted: this._mixer.get_default_sink()?.is_muted ?? false,
+      };
+      for (const entry of this._suggestionButtons) {
+        const { label: text, query, icon } = entry.suggest(state);
+        entry.query = query;
+        entry.button.accessible_name = text;
+        entry.title.text = text;
+        entry.icon.icon_name = icon;
+      }
     }
 
     async refresh() {
@@ -367,6 +421,7 @@ export const CopilotPanel = GObject.registerClass(
 
       this._renderSetup(status, detail);
       this._suggestions.visible = ready && this._history.get_n_children() === 0;
+      if (this._suggestions.visible) this._refreshSuggestions();
       if (ready) this._loadModels();
       else this._micButton.visible = false;
     }
@@ -988,6 +1043,7 @@ export const CopilotPanel = GObject.registerClass(
       this._history.destroy_all_children();
       this._clearButton.visible = false;
       this._suggestions.visible = this._status === "ready";
+      if (this._suggestions.visible) this._refreshSuggestions();
       if (this._status === "ready") this._entry.grab_key_focus();
     }
 
