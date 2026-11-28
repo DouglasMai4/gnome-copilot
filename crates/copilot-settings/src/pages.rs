@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use copilot_core::catalog::SPEECH_LANGUAGES;
 use gtk::{gio, glib};
 
 use crate::daemon::{self, Daemon, Event, ModelInfo};
@@ -336,28 +337,91 @@ async fn refresh_models(ui: Rc<Ui>) {
             return;
         }
     };
+    let language = d.speech_language().await;
     clear(&ui.models_page, &ui.models_groups);
     ui.progress.borrow_mut().clear();
 
-    let available = adw::PreferencesGroup::builder()
+    let actions = adw::PreferencesGroup::builder()
         .title("Ações")
         .description("Os modelos são baixados do Hugging Face, conferidos por assinatura e ficam só no seu computador.")
         .build();
+    let voice = adw::PreferencesGroup::builder()
+        .title("Voz")
+        .description("Fale um pedido com Super+Shift+C ou dite em qualquer app com Super+D. Aperte de novo para terminar.")
+        .build();
     let soon = adw::PreferencesGroup::builder()
         .title("Em breve")
-        .description("Voz e visão chegam nas próximas versões.")
+        .description("A visão chega na próxima versão.")
         .build();
 
     for m in &models {
         let row = model_row(&ui, &d, m);
-        if m.supported {
-            available.add(&row)
-        } else {
-            soon.add(&row)
+        match (m.supported, m.kind.as_str()) {
+            (false, _) => soon.add(&row),
+            (true, "speech") => voice.add(&row),
+            (true, _) => actions.add(&row),
         }
     }
-    add(&ui.models_page, &ui.models_groups, available);
-    add(&ui.models_page, &ui.models_groups, soon);
+    voice.add(&language_row(&ui, &d, language.as_deref()));
+    add(&ui.models_page, &ui.models_groups, actions);
+    add(&ui.models_page, &ui.models_groups, voice);
+    if models.iter().any(|m| !m.supported) {
+        add(&ui.models_page, &ui.models_groups, soon);
+    }
+}
+
+fn active_suffix(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> gtk::Widget {
+    if m.active {
+        let tag = gtk::Label::builder()
+            .label("Em uso")
+            .valign(gtk::Align::Center)
+            .build();
+        tag.add_css_class("dim-label");
+        return tag.upcast();
+    }
+    let use_button = gtk::Button::builder()
+        .label("Usar")
+        .valign(gtk::Align::Center)
+        .build();
+    use_button.add_css_class("pill");
+    let (ui, d, id) = (ui.clone(), d.clone(), m.id.clone());
+    use_button.connect_clicked(move |_| {
+        let (ui, d, id) = (ui.clone(), d.clone(), id.clone());
+        glib::spawn_future_local(async move {
+            if let Err(e) = d.set_active(&id).await {
+                ui.toast(&daemon::error_text(&e));
+            }
+        });
+    });
+    use_button.upcast()
+}
+
+fn language_row(ui: &Rc<Ui>, d: &Daemon, current: Option<&str>) -> adw::ComboRow {
+    let names: Vec<&str> = SPEECH_LANGUAGES.iter().map(|(_, name)| *name).collect();
+    let row = adw::ComboRow::builder()
+        .title("Idioma da fala")
+        .subtitle("O Whistle ainda não entende português")
+        .model(&gtk::StringList::new(&names))
+        .selected(
+            SPEECH_LANGUAGES
+                .iter()
+                .position(|(code, _)| Some(*code) == current)
+                .unwrap_or(0) as u32,
+        )
+        .build();
+    let (ui, d) = (ui.clone(), d.clone());
+    row.connect_selected_notify(move |row| {
+        let Some((code, _)) = SPEECH_LANGUAGES.get(row.selected() as usize) else {
+            return;
+        };
+        let (ui, d) = (ui.clone(), d.clone());
+        glib::spawn_future_local(async move {
+            if let Err(e) = d.set_speech_language(code).await {
+                ui.toast(&daemon::error_text(&e));
+            }
+        });
+    });
+    row
 }
 
 fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
@@ -427,29 +491,8 @@ fn model_row(ui: &Rc<Ui>, d: &Daemon, m: &ModelInfo) -> adw::ActionRow {
         return row;
     }
 
-    if m.active {
-        let tag = gtk::Label::builder()
-            .label("Em uso")
-            .valign(gtk::Align::Center)
-            .build();
-        tag.add_css_class("dim-label");
-        row.add_suffix(&tag);
-    } else {
-        let use_button = gtk::Button::builder()
-            .label("Usar")
-            .valign(gtk::Align::Center)
-            .build();
-        use_button.add_css_class("pill");
-        let (ui2, d2, id) = (ui.clone(), d.clone(), m.id.clone());
-        use_button.connect_clicked(move |_| {
-            let (ui, d, id) = (ui2.clone(), d2.clone(), id.clone());
-            glib::spawn_future_local(async move {
-                if let Err(e) = d.set_active(&id).await {
-                    ui.toast(&daemon::error_text(&e));
-                }
-            });
-        });
-        row.add_suffix(&use_button);
+    if m.kind == "actions" {
+        row.add_suffix(&active_suffix(ui, d, m));
     }
 
     let remove = gtk::Button::builder()

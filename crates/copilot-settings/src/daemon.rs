@@ -96,25 +96,36 @@ impl Daemon {
             .map(drop)
     }
 
-    pub async fn confirm_sensitive(&self) -> bool {
-        let args = (INTERFACE, "ConfirmSensitive").to_variant();
-        match self
+    async fn property<T: glib::variant::FromVariant>(&self, name: &str) -> Option<T> {
+        let args = (INTERFACE, name).to_variant();
+        let reply = self
             .call("org.freedesktop.DBus.Properties.Get", Some(args))
             .await
-        {
-            Ok(v) => v
-                .get::<(Variant,)>()
-                .and_then(|(inner,)| inner.get::<bool>())
-                .unwrap_or(true),
-            Err(_) => true,
-        }
+            .ok()?;
+        reply.get::<(Variant,)>()?.0.get()
     }
 
-    pub async fn set_confirm_sensitive(&self, value: bool) -> Result<(), glib::Error> {
-        let args = (INTERFACE, "ConfirmSensitive", value.to_variant()).to_variant();
+    async fn set_property(&self, name: &str, value: impl ToVariant) -> Result<(), glib::Error> {
+        let args = (INTERFACE, name, value.to_variant()).to_variant();
         self.call("org.freedesktop.DBus.Properties.Set", Some(args))
             .await
             .map(drop)
+    }
+
+    pub async fn confirm_sensitive(&self) -> bool {
+        self.property("ConfirmSensitive").await.unwrap_or(true)
+    }
+
+    pub async fn set_confirm_sensitive(&self, value: bool) -> Result<(), glib::Error> {
+        self.set_property("ConfirmSensitive", value).await
+    }
+
+    pub async fn speech_language(&self) -> Option<String> {
+        self.property("SpeechLanguage").await
+    }
+
+    pub async fn set_speech_language(&self, code: &str) -> Result<(), glib::Error> {
+        self.set_property("SpeechLanguage", code).await
     }
 
     pub fn on_event(&self, callback: impl Fn(Event) + 'static) {
