@@ -258,6 +258,34 @@ mod tests {
             false
         );
         assert_eq!(
+            refined(
+                "ativar o estilo claro",
+                "set_dark_mode",
+                json!({"enabled": true})
+            )["enabled"],
+            false
+        );
+        assert_eq!(
+            refined("tirar o mudo", "set_mute", json!({"muted": true}))["muted"],
+            false
+        );
+        assert_eq!(
+            refined(
+                "desativar o não perturbe",
+                "set_do_not_disturb",
+                json!({"enabled": true})
+            )["enabled"],
+            false
+        );
+        assert_eq!(
+            refined(
+                "ativar o não perturbe",
+                "set_do_not_disturb",
+                json!({"enabled": false})
+            )["enabled"],
+            true
+        );
+        assert_eq!(
             refined("sair da sessão", "power", json!({"operation": "power_off"}))["operation"],
             "log_out"
         );
