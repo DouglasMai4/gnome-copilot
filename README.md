@@ -10,10 +10,11 @@ Everything runs on your machine, using [Cactus Compute](https://cactuscompute.co
 - Floating chat panel styled like GNOME Quick Settings; it closes when you click outside
 - System actions with **Needle 3** (~35 MB): launch apps, open Settings pages and folders, open websites, volume, dark style, night light, Do Not Disturb, screenshots, close apps, lock, power off
 - Sensitive actions (closing apps, lock, power, shell commands) ask for confirmation first
+- Voice with **Whistle** (~17 MB): speak a request (`Super+Shift+C` or the mic button) or dictate into any focused app (`Super+D`); press again to finish
 - Per-request details on hover: timing, confidence, tokens/s, memory and the model's reasoning
 - Preferences app (GTK4 + libadwaita) to download, switch and remove models and choose which actions are allowed
 
-Voice (Whistle) and screen understanding (Mirage) are planned.
+Screen understanding (Mirage) is planned. Whistle transcribes English, Spanish, French, German, Italian, Dutch and Polish; Portuguese is not supported yet, so pick the speech language in the preferences.
 
 ## Requirements
 
@@ -21,6 +22,7 @@ Voice (Whistle) and screen understanding (Mirage) are planned.
 - Rust 1.85+ (edition 2024), e.g. via [rustup](https://rustup.rs)
 - [`just`](https://github.com/casey/just) and Python 3
 - GTK4, libadwaita and GLib development files
+- PipeWire's `pw-record` for voice (shipped with `pipewire-utils`, installed by default on Fedora)
 
 On Fedora:
 
@@ -63,13 +65,13 @@ Open the preferences from the gear icon in the panel, or run `copilot-settings`.
 
 ## How it works
 
-| Component          | Path                      | Role                                                                                                                     |
-| ------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `copilotd`         | `crates/copilotd`         | Daemon on the session bus (`io.github.GnomeCopilot`), started on demand. Downloads models, runs Needle, executes actions |
-| `cactus`           | `crates/cactus`           | Safe bindings to `libcactus.so`, loaded at runtime                                                                       |
-| `copilot-core`     | `crates/copilot-core`     | Model catalog (pinned revisions and checksums), config, paths                                                            |
-| `copilot-settings` | `crates/copilot-settings` | Preferences app                                                                                                          |
-| Shell extension    | `extension/`              | Notch, top bar icon and chat panel                                                                                       |
+| Component          | Path                      | Role                                                                                                                                                  |
+| ------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `copilotd`         | `crates/copilotd`         | Daemon on the session bus (`io.github.GnomeCopilot`), started on demand. Downloads models, records the mic, runs Needle and Whistle, executes actions |
+| `cactus`           | `crates/cactus`           | Safe bindings to `libcactus.so`, loaded at runtime                                                                                                    |
+| `copilot-core`     | `crates/copilot-core`     | Model catalog (pinned revisions and checksums), config, paths                                                                                         |
+| `copilot-settings` | `crates/copilot-settings` | Preferences app                                                                                                                                       |
+| Shell extension    | `extension/`              | Notch, top bar icon, chat panel, voice shortcuts and dictation (typed through the Shell's input method)                                               |
 
 Data locations:
 
@@ -77,7 +79,7 @@ Data locations:
 - Agent config: `~/.config/gnome-copilot/config.toml`
 - Panel settings (trigger mode, notch side, shortcut): GSettings `org.gnome.shell.extensions.gnome-copilot`
 
-Your requests never leave the machine. The network is only used to download models.
+Your requests and voice never leave the machine. The network is only used to download models.
 
 ## Development
 
