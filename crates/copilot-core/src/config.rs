@@ -16,6 +16,8 @@ pub struct Config {
     pub confidence_floor: f32,
 
     pub disabled_actions: Vec<String>,
+
+    pub speech_language: String,
 }
 
 impl Default for Config {
@@ -26,6 +28,7 @@ impl Default for Config {
             confirm_sensitive: true,
             confidence_floor: 0.5,
             disabled_actions: vec!["run_command".into()],
+            speech_language: "en".into(),
         }
     }
 }

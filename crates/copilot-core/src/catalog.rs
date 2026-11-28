@@ -79,9 +79,9 @@ pub const MODELS: &[Model] = &[
             revision: "88cb00eeb8928ddbcd410b491584f938ba030b07",
             file: "whistle.cact",
             sha256: "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb",
-            size: 0,
+            size: 16_919_407,
         },
-        supported: false,
+        supported: true,
     },
     Model {
         id: "mirage",
@@ -97,6 +97,16 @@ pub const MODELS: &[Model] = &[
         },
         supported: false,
     },
+];
+
+pub const SPEECH_LANGUAGES: &[(&str, &str)] = &[
+    ("en", "Inglês"),
+    ("es", "Espanhol"),
+    ("fr", "Francês"),
+    ("de", "Alemão"),
+    ("it", "Italiano"),
+    ("nl", "Holandês"),
+    ("pl", "Polonês"),
 ];
 
 pub fn find(id: &str) -> Option<&'static Model> {
@@ -119,5 +129,7 @@ mod tests {
             "cactus_runtime-4.1.4-py3-none-manylinux2014_x86_64.whl"
         );
         assert!(find("needle3").unwrap().supported);
+        assert!(find("whistle").is_some_and(|m| m.supported && m.kind == ModelKind::Speech));
+        assert_eq!(SPEECH_LANGUAGES[0].0, "en");
     }
 }
