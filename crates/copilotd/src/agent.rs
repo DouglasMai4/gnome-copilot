@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use cactus::{Completion, Engine, FunctionCall, Tool};
+use cactus::{Completion, Engine, FunctionCall, Tool, Transcript};
 use copilot_core::config::Config;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -10,20 +10,26 @@ use crate::actions::{self, Risk, Target};
 
 pub const NOT_UNDERSTOOD: f32 = 0.2;
 
-struct Loaded {
-    engine: Engine,
-    model: String,
-    tools: Vec<String>,
-}
-
 #[derive(Default)]
 pub struct Agent {
-    loaded: Option<Loaded>,
+    engine: Option<Engine>,
+    model: Option<String>,
+    tools: Vec<String>,
+    speech: bool,
 }
 
 impl Agent {
     pub fn unload(&mut self) {
-        self.loaded = None;
+        *self = Self::default();
+    }
+
+    fn engine(&mut self, path: &Path, threads: u32) -> Result<&mut Engine> {
+        if self.engine.is_none() {
+            let mut engine = Engine::open(path)?;
+            engine.set_threads(threads);
+            self.engine = Some(engine);
+        }
+        Ok(self.engine.as_mut().expect("opened above"))
     }
 
     pub fn propose(
@@ -36,26 +42,41 @@ impl Agent {
         text: &str,
     ) -> Result<Completion> {
         let names: Vec<String> = tools.iter().map(|t| t.name.clone()).collect();
-        let reload = self.loaded.as_ref().is_none_or(|l| l.model != model_id);
-        if reload {
-            self.loaded = None;
-            let mut engine = Engine::open(engine_path)?;
-            engine.set_threads(threads);
+        if self.model.as_deref() != Some(model_id) {
+            if self.model.is_some() {
+                self.unload();
+            }
+            let engine = self.engine(engine_path, threads)?;
             engine.load_weights(weights)?;
             engine.init("", tools)?;
-            self.loaded = Some(Loaded {
-                engine,
-                model: model_id.into(),
-                tools: names,
-            });
-        } else if let Some(l) = self.loaded.as_mut().filter(|l| l.tools != names) {
-            l.engine.init("", tools)?;
-            l.tools = names;
+            self.model = Some(model_id.into());
+            self.tools = names;
+        } else if self.tools != names {
+            self.engine(engine_path, threads)?.init("", tools)?;
+            self.tools = names;
         }
-        let loaded = self.loaded.as_mut().expect("loaded above");
+        let engine = self.engine(engine_path, threads)?;
+        engine.reset();
+        Ok(engine.complete(text, 256)?)
+    }
 
-        loaded.engine.reset();
-        Ok(loaded.engine.complete(text, 256)?)
+    pub fn transcribe(
+        &mut self,
+        engine_path: &Path,
+        weights: &Path,
+        threads: u32,
+        pcm: &[f32],
+        language: &str,
+    ) -> Result<Transcript> {
+        let load = !self.speech;
+        let engine = self.engine(engine_path, threads)?;
+        if load {
+            engine.load_weights(weights)?;
+        }
+        self.speech = true;
+        Ok(self
+            .engine(engine_path, threads)?
+            .transcribe(pcm, language)?)
     }
 }
 

@@ -12,6 +12,7 @@ use zbus::object_server::SignalEmitter;
 use crate::actions;
 use crate::agent::{self, Agent, Item, Status};
 use crate::models;
+use crate::voice::{self, Recorder};
 
 const MAX_PENDING: usize = 32;
 
@@ -23,6 +24,8 @@ struct State {
 
     pending: HashMap<String, Vec<(u32, FunctionCall)>>,
     next_id: u64,
+
+    recording: Option<Recorder>,
 }
 
 impl State {
@@ -140,6 +143,12 @@ impl Service {
             .ok();
         self.notify(&emitter).await;
     }
+}
+
+fn speech_model() -> Option<&'static catalog::Model> {
+    catalog::MODELS
+        .iter()
+        .find(|m| m.kind == ModelKind::Speech && m.supported && models::is_installed(m))
 }
 
 fn reply(value: Value) -> String {
@@ -280,6 +289,76 @@ impl Service {
         info!(%action, ok, %message, "shell action");
     }
 
+    async fn start_listening(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<()> {
+        if speech_model().is_none() || !models::engine_installed() {
+            return Err(err("Baixe o Whistle nas configurações para usar a voz."));
+        }
+        {
+            let mut st = self.state();
+            if st.recording.is_some() {
+                return Ok(());
+            }
+            let (level, mut levels) = tokio::sync::watch::channel(0.0);
+            st.recording = Some(Recorder::start(level).map_err(|e| err(format!("{e:#}")))?);
+            let emitter = emitter.to_owned();
+            tokio::spawn(async move {
+                while levels.changed().await.is_ok() {
+                    let level = *levels.borrow_and_update();
+                    Self::listening_level(&emitter, level as f64).await.ok();
+                }
+            });
+        }
+        Self::listening_changed(&emitter, true).await.ok();
+        Ok(())
+    }
+
+    async fn cancel_listening(&self, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
+        if self.state().recording.take().is_some() {
+            Self::listening_changed(&emitter, false).await.ok();
+        }
+    }
+
+    async fn stop_listening(
+        &self,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> fdo::Result<String> {
+        let recorder = self
+            .state()
+            .recording
+            .take()
+            .ok_or_else(|| err("o microfone não está aberto"))?;
+        Self::listening_changed(&emitter, false).await.ok();
+        let pcm = recorder.stop().await.map_err(|e| err(format!("{e:#}")))?;
+        if !voice::has_speech(&pcm) {
+            return Ok(reply(json!({"text": "", "language": null, "ms": 0})));
+        }
+
+        let model = speech_model().ok_or_else(|| err("o Whistle foi removido"))?;
+        let (weights, engine) = (models::model_path(model), models::engine_path());
+        let (threads, language) = {
+            let st = self.state();
+            (st.config.threads, st.config.speech_language.clone())
+        };
+        let agent = self.agent.clone();
+        let started = std::time::Instant::now();
+        let transcript = tokio::task::spawn_blocking(move || {
+            let mut agent = agent.lock().unwrap_or_else(|e| e.into_inner());
+            agent.transcribe(&engine, &weights, threads, &pcm, &language)
+        })
+        .await
+        .map_err(|e| err(e.to_string()))?
+        .map_err(|e| err(format!("A transcrição falhou: {e:#}")))?;
+
+        let ms = started.elapsed().as_millis() as u64;
+        info!(ms, language = ?transcript.language, "transcribe");
+        Ok(reply(
+            json!({"text": transcript.text.trim(), "language": transcript.language, "ms": ms}),
+        ))
+    }
+
     async fn get_models(&self) -> String {
         let st = self.state();
         let list: Vec<Value> = catalog::MODELS
@@ -403,6 +482,31 @@ impl Service {
         st.config.confirm_sensitive = value;
         st.save();
     }
+
+    #[zbus(property)]
+    async fn speech_language(&self) -> String {
+        self.state().config.speech_language.clone()
+    }
+
+    #[zbus(property)]
+    async fn set_speech_language(&mut self, value: String) -> fdo::Result<()> {
+        if !catalog::SPEECH_LANGUAGES
+            .iter()
+            .any(|(code, _)| *code == value)
+        {
+            return Err(err("idioma não suportado pelo Whistle"));
+        }
+        let mut st = self.state();
+        st.config.speech_language = value;
+        st.save();
+        Ok(())
+    }
+
+    #[zbus(signal)]
+    async fn listening_changed(emitter: &SignalEmitter<'_>, listening: bool) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn listening_level(emitter: &SignalEmitter<'_>, level: f64) -> zbus::Result<()>;
 
     #[zbus(signal)]
     async fn status_changed(emitter: &SignalEmitter<'_>, status: &str) -> zbus::Result<()>;

@@ -4,6 +4,7 @@ mod apps;
 mod hints;
 mod models;
 mod service;
+mod voice;
 
 use anyhow::Result;
 use copilot_core::{BUS_NAME, OBJECT_PATH};
