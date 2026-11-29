@@ -20,6 +20,13 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{call} failed: {message}")]
     Engine { call: &'static str, message: String },
+    #[error("invalid image: {width}x{height} needs {expected} RGB bytes, got {actual}")]
+    Image {
+        width: u32,
+        height: u32,
+        expected: usize,
+        actual: usize,
+    },
     #[error("text contains a NUL byte")]
     Nul(#[from] std::ffi::NulError),
     #[error("the engine returned an unreadable response: {0}")]
@@ -43,6 +50,16 @@ type TranscribeFn = unsafe extern "C" fn(
     *mut c_char,
     c_int,
 ) -> c_int;
+type DescribeFn = unsafe extern "C" fn(
+    *const c_uchar,
+    c_int,
+    c_int,
+    *const c_char,
+    *const c_char,
+    *const c_char,
+    *mut c_char,
+    c_int,
+) -> c_int;
 type SetThreadsFn = unsafe extern "C" fn(c_int);
 type ResetFn = unsafe extern "C" fn();
 
@@ -53,6 +70,7 @@ pub struct Engine {
     init: InitFn,
     complete: CompleteFn,
     transcribe: TranscribeFn,
+    describe: DescribeFn,
     set_threads: SetThreadsFn,
     reset: ResetFn,
     output: Vec<u8>,
@@ -83,6 +101,7 @@ impl Engine {
             init: symbol!(lib, "cactus_init"),
             complete: symbol!(lib, "cactus_complete"),
             transcribe: symbol!(lib, "cactus_transcribe"),
+            describe: symbol!(lib, "cactus_describe"),
             set_threads: symbol!(lib, "cactus_set_threads"),
             reset: symbol!(lib, "cactus_reset"),
             output: vec![0; OUTPUT_CAPACITY],
@@ -169,6 +188,48 @@ impl Engine {
         };
         Ok(serde_json::from_str(
             &self.read_output(code, "cactus_transcribe")?,
+        )?)
+    }
+
+    pub fn describe(
+        &mut self,
+        rgb: &[u8],
+        width: u32,
+        height: u32,
+        options: &DescribeOptions,
+    ) -> Result<Scene> {
+        let expected = width as usize * height as usize * 3;
+        if width == 0
+            || height == 0
+            || width > i32::MAX as u32
+            || height > i32::MAX as u32
+            || rgb.len() != expected
+        {
+            return Err(Error::Image {
+                width,
+                height,
+                expected,
+                actual: rgb.len(),
+            });
+        }
+        let options = CString::new(serde_json::to_string(options)?)?;
+        self.output.fill(0);
+
+        // SAFETY: `rgb` holds width x height x 3 bytes; null language and keywords are allowed.
+        let code = unsafe {
+            (self.describe)(
+                rgb.as_ptr(),
+                width as c_int,
+                height as c_int,
+                options.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+                self.output.as_mut_ptr().cast(),
+                self.output.len() as c_int,
+            )
+        };
+        Ok(serde_json::from_str(
+            &self.read_output(code, "cactus_describe")?,
         )?)
     }
 
@@ -259,6 +320,42 @@ pub struct Transcript {
     pub language: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct DescribeOptions {
+    pub sections: Vec<&'static str>,
+    pub fields: Vec<&'static str>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_objects: Option<u32>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_text_lines: Option<u32>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Scene {
+    pub objects: Vec<Detection>,
+    pub text: Vec<TextLine>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Detection {
+    pub id: u32,
+    pub name: String,
+    pub bbox: [u16; 4],
+    pub score: f32,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct TextLine {
+    pub string: String,
+    pub bbox: [u16; 4],
+    pub score: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,6 +404,54 @@ mod tests {
         engine.init("", &[open_tool()]).unwrap();
         let c = engine.complete("open firefox", 128).unwrap();
         assert_eq!(c.function_calls[0].name, "open_app");
+    }
+
+    #[test]
+    fn parses_real_scene() {
+        let raw = r#"{"objects":[{"id":3,"name":"button","bbox":[883,916,938,947],"score":0.600}],
+            "text":[{"string":"Salvar","bbox":[881,909,939,954],"score":0.789}],
+            "relations":[],"reasoning":"lang: en"}"#;
+        let scene: Scene = serde_json::from_str(raw).unwrap();
+        assert_eq!(scene.objects[0].name, "button");
+        assert_eq!(scene.text[0].string, "Salvar");
+        assert_eq!(scene.text[0].bbox, [881, 909, 939, 954]);
+    }
+
+    #[test]
+    fn options_skip_unset_limits() {
+        let options = DescribeOptions {
+            sections: vec!["text"],
+            fields: vec!["bbox"],
+            ..DescribeOptions::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&options).unwrap(),
+            r#"{"sections":["text"],"fields":["bbox"]}"#
+        );
+    }
+
+    #[test]
+    fn live_describe() {
+        let (Ok(lib), Ok(weights)) = (std::env::var("CACTUS_LIB"), std::env::var("MIRAGE_WEIGHTS"))
+        else {
+            return;
+        };
+        let _live = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut engine = Engine::open(lib).unwrap();
+        if let Ok(needle) = std::env::var("NEEDLE_WEIGHTS") {
+            engine.load_weights(needle).unwrap();
+        }
+        engine.load_weights(weights).unwrap();
+        assert!(engine.models() & MODEL_VISION != 0);
+        let (width, height) = (320u32, 200u32);
+        let rgb = vec![255u8; (width * height * 3) as usize];
+        let options = DescribeOptions {
+            sections: vec!["objects", "text"],
+            fields: vec!["bbox", "score"],
+            ..DescribeOptions::default()
+        };
+        engine.describe(&rgb, width, height, &options).unwrap();
+        assert!(engine.describe(&rgb[1..], width, height, &options).is_err());
     }
 
     #[test]
