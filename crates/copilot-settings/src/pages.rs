@@ -244,6 +244,50 @@ fn bind_combo(
     });
 }
 
+fn monitor_row(settings: &gio::Settings) -> adw::ComboRow {
+    let monitors: Vec<(String, String)> = gtk::gdk::Display::default()
+        .map(|display| {
+            let list = display.monitors();
+            (0..list.n_items())
+                .filter_map(|i| list.item(i).and_downcast::<gtk::gdk::Monitor>())
+                .filter_map(|m| {
+                    let connector = m.connector()?.to_string();
+                    let name = m
+                        .property::<Option<String>>("description")
+                        .map(|d| format!("{d} ({connector})"))
+                        .unwrap_or_else(|| connector.clone());
+                    Some((connector, name))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut names = vec!["Tela principal".to_string()];
+    names.extend(monitors.iter().map(|(_, name)| name.clone()));
+    let mut connectors = vec![String::new()];
+    connectors.extend(monitors.into_iter().map(|(connector, _)| connector));
+
+    let current = settings.string("notch-monitor");
+    let selected = connectors
+        .iter()
+        .position(|c| *c == current.as_str())
+        .unwrap_or(0);
+    let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+    let row = adw::ComboRow::builder()
+        .title("Tela do notch")
+        .subtitle("Se a tela escolhida for desconectada, o notch volta para a principal")
+        .model(&gtk::StringList::new(&labels))
+        .selected(selected as u32)
+        .build();
+    let s = settings.clone();
+    row.connect_selected_notify(move |row| {
+        if let Some(connector) = connectors.get(row.selected() as usize) {
+            s.set_string("notch-monitor", connector).ok();
+        }
+    });
+    row
+}
+
 fn general_page() -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
 
@@ -279,6 +323,15 @@ fn general_page() -> adw::PreferencesPage {
             update_side(&settings);
             settings.connect_changed(Some("trigger-mode"), move |s, _| update_side(s));
             access.add(&side);
+
+            let monitor = monitor_row(&settings);
+            let update_monitor = {
+                let monitor = monitor.clone();
+                move |s: &gio::Settings| monitor.set_sensitive(s.string("trigger-mode") != "tray")
+            };
+            update_monitor(&settings);
+            settings.connect_changed(Some("trigger-mode"), move |s, _| update_monitor(s));
+            access.add(&monitor);
 
             let accel = settings
                 .strv("toggle-shortcut")
@@ -349,22 +402,25 @@ async fn refresh_models(ui: Rc<Ui>) {
         .title("Voz")
         .description("Fale um pedido com Super+Shift+C ou dite em qualquer app com Super+D. Aperte de novo para terminar.")
         .build();
-    let soon = adw::PreferencesGroup::builder()
-        .title("Em breve")
-        .description("A visão chega na próxima versão.")
+    let vision = adw::PreferencesGroup::builder()
+        .title("Visão")
+        .description("Copie textos da tela com Super+Shift+T ou peça “clica em Salvar”. As capturas são lidas no seu computador e apagadas em seguida.")
         .build();
+    let soon = adw::PreferencesGroup::builder().title("Em breve").build();
 
     for m in &models {
         let row = model_row(&ui, &d, m);
         match (m.supported, m.kind.as_str()) {
             (false, _) => soon.add(&row),
             (true, "speech") => voice.add(&row),
+            (true, "vision") => vision.add(&row),
             (true, _) => actions.add(&row),
         }
     }
     voice.add(&language_row(&ui, &d, language.as_deref()));
     add(&ui.models_page, &ui.models_groups, actions);
     add(&ui.models_page, &ui.models_groups, voice);
+    add(&ui.models_page, &ui.models_groups, vision);
     if models.iter().any(|m| !m.supported) {
         add(&ui.models_page, &ui.models_groups, soon);
     }
@@ -542,6 +598,7 @@ async fn refresh_actions(ui: Rc<Ui>) {
         }
     };
     let confirm = d.confirm_sensitive().await;
+    let max_steps = d.max_steps().await;
     clear(&ui.actions_page, &ui.actions_groups);
 
     let safety = adw::PreferencesGroup::builder().title("Segurança").build();
@@ -560,6 +617,22 @@ async fn refresh_actions(ui: Rc<Ui>) {
         });
     });
     safety.add(&confirm_row);
+
+    let steps_row = adw::SpinRow::builder()
+        .title("Passos por pedido")
+        .subtitle("Quantas ações um pedido encadeado pode executar, como “abre as configurações e clica em Bluetooth”")
+        .adjustment(&gtk::Adjustment::new(max_steps as f64, 1.0, 8.0, 1.0, 1.0, 0.0))
+        .build();
+    let (ui2, d2) = (ui.clone(), d.clone());
+    steps_row.connect_value_notify(move |row| {
+        let (ui, d, value) = (ui2.clone(), d2.clone(), row.value() as u32);
+        glib::spawn_future_local(async move {
+            if let Err(e) = d.set_max_steps(value).await {
+                ui.toast(&daemon::error_text(&e));
+            }
+        });
+    });
+    safety.add(&steps_row);
     add(&ui.actions_page, &ui.actions_groups, safety);
 
     let allowed = adw::PreferencesGroup::builder()

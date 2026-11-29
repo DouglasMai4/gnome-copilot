@@ -120,6 +120,14 @@ impl Daemon {
         self.set_property("ConfirmSensitive", value).await
     }
 
+    pub async fn max_steps(&self) -> u32 {
+        self.property("MaxSteps").await.unwrap_or(4)
+    }
+
+    pub async fn set_max_steps(&self, value: u32) -> Result<(), glib::Error> {
+        self.set_property("MaxSteps", value).await
+    }
+
     pub async fn speech_language(&self) -> Option<String> {
         self.property("SpeechLanguage").await
     }
