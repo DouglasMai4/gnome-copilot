@@ -19,6 +19,11 @@
       <default>'right'</default>
       <summary>Screen edge the notch is attached to</summary>
     </key>
+    <key name="notch-monitor" type="s">
+      <default>''</default>
+      <summary>Connector of the monitor that shows the notch</summary>
+      <description>Empty uses the primary monitor; if the monitor is not connected, the primary monitor is used.</description>
+    </key>
     <key name="notch-position" type="d">
       <range min="0" max="1"/>
       <default>0.35</default>
@@ -35,6 +40,10 @@
     <key name="dictation-shortcut" type="as">
       <default><![CDATA[['<Super>d']]]></default>
       <summary>Keyboard shortcut that starts or stops dictation into the focused app</summary>
+    </key>
+    <key name="screen-text-shortcut" type="as">
+      <default><![CDATA[['<Super><Shift>t']]]></default>
+      <summary>Keyboard shortcut that opens the screen text selection</summary>
     </key>
   </schema>
 </schemalist>

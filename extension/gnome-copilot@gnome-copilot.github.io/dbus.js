@@ -26,6 +26,17 @@ const IFACE = `
     <method name="StartListening"/>
     <method name="StopListening"><arg type="s" direction="out"/></method>
     <method name="CancelListening"/>
+    <method name="DescribeScreen">
+      <arg type="s" name="path" direction="in"/>
+      <arg type="s" name="detail" direction="in"/>
+      <arg type="a(dddd)" name="regions" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
+    <method name="Locate">
+      <arg type="s" name="path" direction="in"/>
+      <arg type="s" name="target" direction="in"/>
+      <arg type="s" direction="out"/>
+    </method>
     <method name="GetModels"><arg type="s" direction="out"/></method>
     <method name="Download"><arg type="s" name="id" direction="in"/></method>
     <signal name="ListeningChanged"><arg type="b" name="listening"/></signal>
@@ -133,6 +144,16 @@ export class CopilotClient {
 
   cancelListening() {
     this._call("CancelListening").catch(() => {});
+  }
+
+  async describeScreen(path, detail, regions) {
+    return JSON.parse(
+      await this._call("DescribeScreen", path, detail, regions),
+    );
+  }
+
+  async locate(path, target) {
+    return JSON.parse(await this._call("Locate", path, target));
   }
 
   async models() {

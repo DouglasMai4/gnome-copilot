@@ -12,6 +12,7 @@ import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import { CopilotClient } from "./dbus.js";
 import { Notch } from "./notch.js";
 import { CopilotMenu, CopilotPanel } from "./panel.js";
+import { ScreenReader } from "./screen.js";
 import { Mode, Voice } from "./voice.js";
 
 const SETTINGS_APP_ID = "io.github.GnomeCopilot.Settings.desktop";
@@ -24,9 +25,16 @@ export default class CopilotExtension extends Extension {
     this._voice.connect("changed", (_v, mode) =>
       this._showRecording(mode !== null),
     );
-    this._panel = new CopilotPanel(this._client, this._voice, {
+    this._screen = new ScreenReader(
+      this._client,
+      Gio.FileIcon.new(
+        Gio.File.new_for_path(`${this.path}/icons/copilot-symbolic.svg`),
+      ),
+    );
+    this._panel = new CopilotPanel(this._client, this._voice, this._screen, {
       openSettings: (page) => this._openSettings(page),
       closeMenu: () => this._openMenu?.close(),
+      readScreen: () => this._readScreen(),
       extensionPath: this.path,
     });
     this._menus = [];
@@ -54,6 +62,13 @@ export default class CopilotExtension extends Extension {
     this._addVoiceKeybinding("dictation-shortcut", () =>
       this._voice.toggle(Mode.DICTATION),
     );
+    Main.wm.addKeybinding(
+      "screen-text-shortcut",
+      this._settings,
+      Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+      Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+      () => this._readScreen(),
+    );
   }
 
   disable() {
@@ -61,12 +76,15 @@ export default class CopilotExtension extends Extension {
       "toggle-shortcut",
       "voice-command-shortcut",
       "dictation-shortcut",
+      "screen-text-shortcut",
     ])
       Main.wm.removeKeybinding(key);
     this._settings.disconnectObject(this);
     this._destroyTriggers();
     this._panel.destroy();
     this._panel = null;
+    this._screen.destroy();
+    this._screen = null;
     this._voice.destroy();
     this._voice = null;
     this._client.destroy();
@@ -190,6 +208,17 @@ export default class CopilotExtension extends Extension {
     }
     if (!this._openMenu) this._toggleFromShortcut();
     this._voice.toggle(Mode.COMMAND);
+  }
+
+  _readScreen() {
+    this._openMenu?.close();
+    if (Main.overview.visible) Main.overview.hide();
+    this._screen.readText((text) => this._askAbout(text));
+  }
+
+  _askAbout(text) {
+    if (!this._openMenu) this._toggleFromShortcut();
+    this._panel.prefill(text);
   }
 
   _showRecording(recording) {

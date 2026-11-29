@@ -19,6 +19,13 @@ const SPINNER_DELAY = 150;
 
 const LONG_TEXT = 90;
 
+const SCREEN_ACTIONS = new Set([
+  "read_screen",
+  "click_on_screen",
+  "type_text",
+  "press_keys",
+]);
+
 const LEVEL_BARS = [
   { weight: 0.7, duration: 110 },
   { weight: 1, duration: 70 },
@@ -42,6 +49,10 @@ const ACTION_ICONS = {
   lock_screen: "system-lock-screen-symbolic",
   power: "system-shutdown-symbolic",
   run_command: "utilities-terminal-symbolic",
+  read_screen: "edit-select-all-symbolic",
+  click_on_screen: "input-mouse-symbolic",
+  type_text: "input-keyboard-symbolic",
+  press_keys: "preferences-desktop-keyboard-shortcuts-symbolic",
 };
 
 const SUGGESTIONS = [
@@ -87,9 +98,9 @@ const SUGGESTIONS = [
           icon: "audio-volume-muted-symbolic",
         },
   () => ({
-    label: "Tirar um print",
-    query: "tirar um print",
-    icon: "camera-photo-symbolic",
+    label: "Ler texto da tela",
+    query: "ler o texto da tela",
+    icon: "edit-select-all-symbolic",
   }),
   ({ doNotDisturb }) =>
     doNotDisturb
@@ -143,7 +154,12 @@ export const CopilotMenu = class extends PopupMenu.PopupMenu {
 
 export const CopilotPanel = GObject.registerClass(
   class CopilotPanel extends St.BoxLayout {
-    constructor(client, voice, { openSettings, closeMenu, extensionPath }) {
+    constructor(
+      client,
+      voice,
+      screen,
+      { openSettings, closeMenu, readScreen, extensionPath },
+    ) {
       super({
         style_class: "copilot-panel",
         orientation: Clutter.Orientation.VERTICAL,
@@ -153,6 +169,9 @@ export const CopilotPanel = GObject.registerClass(
       this._voice = voice;
       this._openSettings = openSettings;
       this._closeMenu = closeMenu;
+      this._screen = screen;
+      this._readScreen = readScreen;
+      this._shellQueue = Promise.resolve();
       this._icon = Gio.FileIcon.new(
         Gio.File.new_for_path(`${extensionPath}/icons/copilot-symbolic.svg`),
       );
@@ -982,23 +1001,68 @@ export const CopilotPanel = GObject.registerClass(
     }
 
     _runShellAction(item) {
-      try {
-        const message = this._shellAction(item);
+      const finished = (message) => {
         this._client.shellResult(item.action, true, message);
-        return this._card({
-          icon: this._itemIcon(item),
-          title: message,
-          tone: "done",
-        });
-      } catch (e) {
-        this._client.shellResult(item.action, false, e.message);
-        return this._card({
+        return { icon: this._itemIcon(item), title: message, tone: "done" };
+      };
+      const failed = (e) => {
+        this._client.shellResult(item.action, false, errorMessage(e));
+        return {
           icon: this._itemIcon(item),
           title: item.title,
-          subtitle: e.message,
+          subtitle: errorMessage(e),
           tone: "error",
-        });
+        };
+      };
+      if (!SCREEN_ACTIONS.has(item.action)) {
+        try {
+          return this._card(finished(this._shellAction(item)));
+        } catch (e) {
+          return this._card(failed(e));
+        }
       }
+      const card = this._card({
+        icon: this._itemIcon(item),
+        title: item.title,
+        subtitle: "Aguardando…",
+        tone: "pending",
+      });
+      const run = this._shellQueue.then(() => this._screenAction(item));
+      this._shellQueue = run.catch(() => {});
+      run.then(
+        (message) => card.replaceWith(finished(message)),
+        (e) => card.replaceWith(failed(e)),
+      );
+      return card;
+    }
+
+    async _screenAction(item) {
+      const args = item.arguments ?? {};
+      if (item.action === "read_screen") {
+        this._readScreen();
+        return "Seleção de texto aberta";
+      }
+      this._closeMenu();
+      switch (item.action) {
+        case "click_on_screen": {
+          const element = await this._screen.click(String(args.target ?? ""));
+          return `Cliquei em “${element.text}”`;
+        }
+        case "type_text":
+          await this._screen.type(String(args.text ?? ""));
+          return "Texto digitado";
+        case "press_keys":
+          await this._screen.press(String(args.keys ?? ""));
+          return `${args.keys} pressionado`;
+        default:
+          throw new Error("Ação desconhecida");
+      }
+    }
+
+    prefill(text) {
+      this._entry.text = text;
+      this._entry.clutter_text.set_cursor_position(-1);
+      this._entry.grab_key_focus();
     }
 
     _shellAction(item) {

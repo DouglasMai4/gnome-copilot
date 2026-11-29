@@ -289,6 +289,46 @@ TEMPLATE = string.Template("""
   border-radius: 999px;
   background-color: -st-accent-color;
 }
+.copilot-screen-veil {
+  background-color: rgba(0, 0, 0, 0.32);
+}
+.copilot-screen-box {
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  transition-duration: 120ms;
+}
+.copilot-screen-box:hover {
+  background-color: st-transparentize(-st-accent-color, 0.75);
+  border-color: st-mix(-st-accent-color, #ffffff, 60%);
+}
+.copilot-screen-box:checked {
+  background-color: st-transparentize(-st-accent-color, 0.72);
+  border: 2px solid -st-accent-color;
+}
+.copilot-screen-band {
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 2px solid #ffffff;
+}
+.copilot-screen-panel {
+  min-width: 420px;
+}
+.copilot-screen-status {
+  spacing: 8px;
+  min-height: 24px;
+}
+.copilot-screen-hint {
+  font-size: 0.909em;
+  font-feature-settings: "tnum";
+  color: st-transparentize(#ffffff, 0.3);
+}
+.copilot-screen-target {
+  border-radius: 10px;
+  border: 3px solid -st-accent-color;
+  background-color: st-transparentize(-st-accent-color, 0.8);
+  box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.35);
+}
 """)
 
 for name, palette in PALETTES.items():
