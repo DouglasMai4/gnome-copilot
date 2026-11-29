@@ -1,0 +1,34 @@
+sleep|3
+init|Main.messageTray.bannerBlocked = true; Main.overview.hide(); 1
+pointer|const vp = global.stage.context.get_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.POINTER_DEVICE); vp.notify_relative_motion(imports.gi.GLib.get_monotonic_time(), 720, 450); 1
+sleep|1
+reset|Main.overview.hide(); `${global.get_pointer()}`
+app|imports.gi.GLib.spawn_command_line_async("zenity --question --title=Pedido --text='Pedido 4821 confirmado\\nCódigo de rastreio: BR928374615' --ok-label=Arquivar --cancel-label=Fechar"); 1
+sleep|4
+60-window|1
+read|Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._readScreen(); 1
+sleep|1
+61-screen-reading|1
+sleep|6
+62-screen-text|global.copilotBoxes = Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._screen._overlay?._boxes.map(b => b.element.text).join(' | '); global.copilotBoxes
+select|const o = Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._screen._overlay; for (const b of o._boxes.filter(b => /4821|BR9/.test(b.element.text))) o._setSelected(b, true); o._refreshButtons(); o._selectionText()
+63-screen-selected|1
+close|Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._screen._overlay.close(); 1
+click|global.copilotClick = 'running'; Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._screen.click('Fechar').then(e => { global.copilotClick = JSON.stringify(e); }, e => { global.copilotClick = 'error: ' + e.message; }); 1
+sleep|1.6
+64-click-target|global.copilotClick
+sleep|4
+65-after-click|global.copilotClick
+app2|imports.gi.GLib.spawn_command_line_async("zenity --question --title=Backup --text='Deseja iniciar o backup agora?' --ok-label=Iniciar --cancel-label=Depois"); 1
+sleep|3
+open|Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._notchMenu.open(); 1
+sleep|1
+ask|Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._panel._submit('clica em Depois'); 1
+sleep|2
+66-click-confirm|1
+confirm|const p = Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._panel; const find = (a) => a.has_style_class_name?.('copilot-primary') ? a : a.get_children?.().map(find).find(Boolean); find(p._history).emit('clicked', 1); 1
+sleep|5
+67-clicked|`${global.display.list_all_windows().map(w => w.title)}`
+reopen|Main.extensionManager.lookup('gnome-copilot@gnome-copilot.github.io').stateObj._notchMenu.open(); 1
+sleep|1
+68-click-done|1
