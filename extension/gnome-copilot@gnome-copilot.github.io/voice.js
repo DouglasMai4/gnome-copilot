@@ -1,9 +1,8 @@
-import Clutter from "gi://Clutter";
-
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as Signals from "resource:///org/gnome/shell/misc/signals.js";
 
 import { errorMessage } from "./dbus.js";
+import { VirtualInput } from "./input.js";
 
 export const Mode = Object.freeze({
   COMMAND: "command",
@@ -16,10 +15,7 @@ export class Voice extends Signals.EventEmitter {
     this._client = client;
     this._mode = null;
     this._busy = false;
-    this._keyboard = global.stage.context
-      .get_backend()
-      .get_default_seat()
-      .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    this._input = new VirtualInput();
   }
 
   get mode() {
@@ -52,7 +48,7 @@ export class Voice extends Signals.EventEmitter {
     try {
       const { text } = await this._client.transcribe();
       if (!text) return;
-      if (mode === Mode.DICTATION) this._type(`${text} `);
+      if (mode === Mode.DICTATION) this._input.type(`${text} `);
       else this.emit("command", text);
     } catch (e) {
       Main.notifyError("A transcrição falhou", errorMessage(e));
@@ -72,22 +68,10 @@ export class Voice extends Signals.EventEmitter {
     this.emit("changed", mode);
   }
 
-  _type(text) {
-    if (Main.inputMethod.currentFocus) {
-      Main.inputMethod.commit(text);
-      return;
-    }
-    for (const char of text) {
-      const keyval = Clutter.unicode_to_keysym(char.codePointAt(0));
-      const time = Clutter.get_current_event_time() * 1000;
-      this._keyboard.notify_keyval(time, keyval, Clutter.KeyState.PRESSED);
-      this._keyboard.notify_keyval(time, keyval, Clutter.KeyState.RELEASED);
-    }
-  }
-
   destroy() {
     this.cancel();
     this.disconnectAll();
-    this._keyboard = null;
+    this._input.destroy();
+    this._input = null;
   }
 }
