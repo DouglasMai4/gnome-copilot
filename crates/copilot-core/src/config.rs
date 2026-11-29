@@ -18,6 +18,8 @@ pub struct Config {
     pub disabled_actions: Vec<String>,
 
     pub speech_language: String,
+
+    pub max_steps: u32,
 }
 
 impl Default for Config {
@@ -29,6 +31,7 @@ impl Default for Config {
             confidence_floor: 0.5,
             disabled_actions: vec!["run_command".into()],
             speech_language: "en".into(),
+            max_steps: 4,
         }
     }
 }

@@ -87,15 +87,15 @@ pub const MODELS: &[Model] = &[
         id: "mirage",
         name: "Mirage",
         kind: ModelKind::Vision,
-        summary: "Enxerga a tela e interage com apps",
+        summary: "Enxerga a tela, lê textos e clica em botões",
         artifact: Artifact {
             repo: "Cactus-Compute/mirage",
             revision: "76c1e9e53381aca8fc3843c636216c96ff220122",
             file: "mirage.cact",
             sha256: "4249a0f7515272ff76b9414bec17d7e7daf84b15b66c7fb4f17fce1e66f9f237",
-            size: 0,
+            size: 21_611_043,
         },
-        supported: false,
+        supported: true,
     },
 ];
 
@@ -130,6 +130,8 @@ mod tests {
         );
         assert!(find("needle3").unwrap().supported);
         assert!(find("whistle").is_some_and(|m| m.supported && m.kind == ModelKind::Speech));
+        assert!(find("mirage").is_some_and(|m| m.supported && m.kind == ModelKind::Vision));
+        assert!(MODELS.iter().all(|m| m.artifact.size > 0));
         assert_eq!(SPEECH_LANGUAGES[0].0, "en");
     }
 }
