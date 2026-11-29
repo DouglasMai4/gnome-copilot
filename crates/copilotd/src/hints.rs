@@ -132,9 +132,96 @@ pub fn refine(query: &str, call: &mut FunctionCall) -> bool {
                 }
             }
         }
+        "click_on_screen" => {
+            if let Some(target) = click_target(query) {
+                set(call, "target", Value::from(target));
+            }
+        }
+        "press_keys" => {
+            if let Some(keys) = shortcut(&q) {
+                set(call, "keys", Value::from(keys));
+            }
+        }
+        "type_text" => {
+            if let Some(text) = typed_text(query) {
+                set(call, "text", Value::from(text));
+            }
+        }
         _ => {}
     }
     call.arguments != before
+}
+
+pub fn steps(query: &str, max: usize) -> Vec<String> {
+    static SPLIT: LazyLock<Regex> = LazyLock::new(|| {
+        re(
+            r"\s*(?:;|,?\s+e (?:depois|ent(?:ã|a)o)\s+|,?\s+(?:depois|ent(?:ã|a)o|and then|then)\s+|,?\s+(?:e|and)\s+((?:clica|clique|click|aperta|aperte|press|digita|digite|escreve|escreva|type|abre|abra|open|fecha|feche|close|ativa|ative|desativa|desative|liga|ligue|desliga|desligue|copia|copie|l(?:ê|e)|leia)\b))",
+        )
+    });
+    let mut out: Vec<String> = Vec::new();
+    let mut last = 0;
+    for caps in SPLIT.captures_iter(query) {
+        let whole = caps.get(0).expect("group 0 always matches");
+        out.push(query[last..whole.start()].to_string());
+        last = caps.get(1).map_or(whole.end(), |verb| verb.start());
+    }
+    out.push(query[last..].to_string());
+    let mut out: Vec<String> = out
+        .into_iter()
+        .map(|s| s.trim().trim_end_matches([',', '.']).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    out.truncate(max.max(1));
+    if out.is_empty() {
+        out.push(query.trim().to_string());
+    }
+    out
+}
+
+const QUOTES: &str = "\"'“”‘’«»";
+
+fn unquote(text: &str, extra: &str) -> Option<String> {
+    let text = text
+        .trim()
+        .trim_matches(|c: char| QUOTES.contains(c) || extra.contains(c))
+        .trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn click_target(query: &str) -> Option<String> {
+    static CLICK: LazyLock<Regex> = LazyLock::new(|| {
+        re(
+            r"\b(?:clica\w*|clique\w*|click(?: on)?|aperta\w*|press|tap(?: on)?|toca)\s+(?:(?:no|na|nos|nas|em|on|the)\s+)?(?:(?:bot(?:ão|ao|ões)|op(?:ção|cao)|link|item|aba|ícone|icone|menu|button|tab|icon)\s+(?:(?:de|do|da)\s+)?)?(.+)$",
+        )
+    });
+    static SUFFIX: LazyLock<Regex> =
+        LazyLock::new(|| re(r"\s+(?:button|bot(?:ão|ao)|link|tab|icon|menu)$"));
+    let target = unquote(CLICK.captures(query)?.get(1)?.as_str(), ".!?")?;
+    unquote(&SUFFIX.replace(&target, ""), "")
+}
+
+fn shortcut(q: &str) -> Option<String> {
+    static KEYS: LazyLock<Regex> = LazyLock::new(|| {
+        re(
+            r"\b((?:(?:ctrl|control|alt|shift|super)\s*\+\s*)+[a-z0-9]{1,3}\b|(?:(?:ctrl|control|alt|shift|super)\s*\+\s*)*(?:enter|return|esc|escape|tab|space|espaco|backspace|delete|del|home|end|page ?up|page ?down|f\d{1,2})\b)",
+        )
+    });
+    let keys = KEYS.find_iter(q).last()?.as_str();
+    Some(
+        keys.replace("espaco", "space")
+            .replace("page ", "page_")
+            .split('+')
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join("+"),
+    )
+}
+
+fn typed_text(query: &str) -> Option<String> {
+    static TYPE: LazyLock<Regex> = LazyLock::new(|| {
+        re(r"^\s*(?:digit(?:a|ar|e)|escrev(?:a|e|er)|type)\s+(?:o texto\s+|the text\s+)?(.+)$")
+    });
+    unquote(TYPE.captures(query)?.get(1)?.as_str(), "")
 }
 
 fn settings_page(q: &str) -> Option<&'static str> {
@@ -229,6 +316,57 @@ mod tests {
         assert!(triggered("desliga o computador", "power"));
         assert!(!triggered("desliga a luz noturna", "power"));
         assert!(!triggered("qual a capital da frança?", "power"));
+        assert!(triggered("clica no botão salvar", "click_on_screen"));
+        assert!(triggered("copiar o texto da tela", "read_screen"));
+        assert!(triggered("lê a tela", "read_screen"));
+        assert!(!triggered("bloqueia a tela", "read_screen"));
+        assert!(triggered("aperta ctrl+s", "press_keys"));
+        assert!(triggered("digita bom dia", "type_text"));
+    }
+
+    #[test]
+    fn extracts_shortcuts() {
+        let keys =
+            |q: &str| refined(q, "press_keys", json!({"keys": "tecla, enter"}))["keys"].clone();
+        assert_eq!(keys("pressiona a tecla enter"), "enter");
+        assert_eq!(keys("aperta Ctrl + Shift + T"), "ctrl+shift+t");
+        assert_eq!(keys("aperta a tecla espaço"), "space");
+        assert_eq!(keys("usa o atalho alt+f4"), "alt+f4");
+    }
+
+    #[test]
+    fn splits_chained_requests() {
+        assert_eq!(
+            steps("abre as configurações e clica em Bluetooth", 4),
+            ["abre as configurações", "clica em Bluetooth"]
+        );
+        assert_eq!(
+            steps("clica na busca, depois digita firefox e aperta enter", 4),
+            ["clica na busca", "digita firefox", "aperta enter"]
+        );
+        assert_eq!(
+            steps("open settings and then click Wi-Fi", 4),
+            ["open settings", "click Wi-Fi"]
+        );
+        assert_eq!(steps("digita pão e manteiga", 4), ["digita pão e manteiga"]);
+        assert_eq!(steps("abre o firefox", 4), ["abre o firefox"]);
+        assert_eq!(steps("a; b; c", 2), ["a", "b"]);
+    }
+
+    #[test]
+    fn extracts_screen_targets() {
+        let target = |q: &str| refined(q, "click_on_screen", json!({}))["target"].clone();
+        assert_eq!(
+            target("clica no botão Adicionar usuário"),
+            "Adicionar usuário"
+        );
+        assert_eq!(target("clique em “Salvar”"), "Salvar");
+        assert_eq!(target("click on the Save button."), "Save");
+        assert_eq!(target("aperta na aba Bluetooth"), "Bluetooth");
+        assert_eq!(
+            refined("digita bom dia, equipe!", "type_text", json!({}))["text"],
+            "bom dia, equipe!"
+        );
     }
 
     #[test]

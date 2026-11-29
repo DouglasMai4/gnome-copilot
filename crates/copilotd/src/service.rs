@@ -11,7 +11,9 @@ use zbus::object_server::SignalEmitter;
 
 use crate::actions;
 use crate::agent::{self, Agent, Item, Status};
+use crate::hints;
 use crate::models;
+use crate::vision::{self, Detail, Frame};
 use crate::voice::{self, Recorder};
 
 const MAX_PENDING: usize = 32;
@@ -145,10 +147,48 @@ impl Service {
     }
 }
 
+impl Service {
+    async fn see(
+        &self,
+        path: String,
+        detail: Detail,
+        regions: Vec<[f64; 4]>,
+    ) -> fdo::Result<(Frame, Vec<vision::Element>)> {
+        let model = vision_model()
+            .filter(|_| models::engine_installed())
+            .ok_or_else(|| {
+                err("Baixe o Mirage nas configurações para o Copilot enxergar a tela.")
+            })?;
+        let (weights, engine) = (models::model_path(model), models::engine_path());
+        let threads = self.state().config.threads;
+        let agent = self.agent.clone();
+        tokio::task::spawn_blocking(move || {
+            let frame = Frame::load(std::path::Path::new(&path))?;
+            let mut agent = agent.lock().unwrap_or_else(|e| e.into_inner());
+            let regions: Vec<_> = regions
+                .into_iter()
+                .filter_map(|r| frame.region(r))
+                .collect();
+            let scenes = agent.describe(&engine, &weights, threads, &frame, detail, &regions)?;
+            let elements = vision::elements(&scenes, frame.width, frame.height);
+            Ok::<_, anyhow::Error>((frame, elements))
+        })
+        .await
+        .map_err(|e| err(e.to_string()))?
+        .map_err(|e| err(format!("Não consegui ler a tela: {e:#}")))
+    }
+}
+
 fn speech_model() -> Option<&'static catalog::Model> {
     catalog::MODELS
         .iter()
         .find(|m| m.kind == ModelKind::Speech && m.supported && models::is_installed(m))
+}
+
+fn vision_model() -> Option<&'static catalog::Model> {
+    catalog::MODELS
+        .iter()
+        .find(|m| m.kind == ModelKind::Vision && m.supported && models::is_installed(m))
 }
 
 fn reply(value: Value) -> String {
@@ -182,18 +222,30 @@ impl Service {
         let agent = self.agent.clone();
         let weights = models::model_path(model);
         let engine = models::engine_path();
-        let (model_id, threads, query) = (model.id.to_string(), cfg.threads, text.clone());
+        let steps = hints::steps(&text, cfg.max_steps as usize);
+        let (model_id, threads) = (model.id.to_string(), cfg.threads);
         let started = std::time::Instant::now();
-        let completion = tokio::task::spawn_blocking(move || {
+        let completions = tokio::task::spawn_blocking(move || {
             let mut agent = agent.lock().unwrap_or_else(|e| e.into_inner());
-            agent.propose(&engine, &model_id, &weights, threads, &tools, &query)
+            steps
+                .iter()
+                .map(|step| {
+                    let completion =
+                        agent.propose(&engine, &model_id, &weights, threads, &tools, step)?;
+                    Ok((step.clone(), completion))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()
         })
         .await
         .map_err(|e| err(e.to_string()))?
         .map_err(|e| err(format!("O modelo falhou: {e:#}")))?;
 
         let inference_ms = started.elapsed().as_millis() as u64;
-        info!(confidence = ?completion.confidence, calls = completion.function_calls.len(), inference_ms, "ask");
+        let completion = completions
+            .last()
+            .map(|(_, c)| c.clone())
+            .unwrap_or_default();
+        info!(confidence = ?completion.confidence, steps = completions.len(), inference_ms, "ask");
 
         let stats = |total_ms: u64| {
             json!({
@@ -207,13 +259,21 @@ impl Service {
                 "reasoning": completion.reasoning,
             })
         };
-        let grounded = agent::ground(&text, &completion);
-        let understood = grounded
+        let grounded: Vec<_> = completions
             .iter()
-            .any(|(_, c)| c.is_none_or(|c| c >= agent::NOT_UNDERSTOOD));
-        if !completion.is_call() || !understood {
-            let message = completion
-                .response
+            .filter(|(_, c)| c.is_call())
+            .map(|(step, c)| agent::ground(step, c))
+            .filter(|calls| {
+                calls
+                    .iter()
+                    .any(|(_, c)| c.is_none_or(|c| c >= agent::NOT_UNDERSTOOD))
+            })
+            .flatten()
+            .collect();
+        if grounded.is_empty() {
+            let message = completions
+                .first()
+                .and_then(|(_, c)| c.response.clone())
                 .filter(|r| !r.trim().is_empty())
                 .unwrap_or_else(|| {
                     "Tente algo como “abrir o Firefox” ou “ativar o estilo escuro”.".into()
@@ -359,6 +419,51 @@ impl Service {
         ))
     }
 
+    async fn describe_screen(
+        &self,
+        path: String,
+        detail: String,
+        regions: Vec<(f64, f64, f64, f64)>,
+    ) -> fdo::Result<String> {
+        let detail = match detail.as_str() {
+            "full" => Detail::Full,
+            _ => Detail::Fast,
+        };
+        let started = std::time::Instant::now();
+        let regions = regions
+            .into_iter()
+            .map(|(x, y, w, h)| [x, y, w, h])
+            .collect();
+        let (frame, elements) = self.see(path, detail, regions).await?;
+        let ms = started.elapsed().as_millis() as u64;
+        info!(ms, elements = elements.len(), ?detail, "describe");
+        Ok(reply(json!({
+            "width": frame.width,
+            "height": frame.height,
+            "elements": elements,
+            "ms": ms,
+        })))
+    }
+
+    async fn locate(&self, path: String, target: String) -> fdo::Result<String> {
+        let target = target.trim().to_string();
+        if target.is_empty() {
+            return Err(err("diga o que devo procurar na tela"));
+        }
+        let started = std::time::Instant::now();
+        let mut found = None;
+        for detail in [Detail::Fast, Detail::Full] {
+            let (_, elements) = self.see(path.clone(), detail, Vec::new()).await?;
+            found = vision::find(&elements, &target).cloned();
+            if found.is_some() {
+                break;
+            }
+        }
+        let ms = started.elapsed().as_millis() as u64;
+        info!(ms, found = found.is_some(), "locate");
+        Ok(reply(json!({"element": found, "ms": ms})))
+    }
+
     async fn get_models(&self) -> String {
         let st = self.state();
         let list: Vec<Value> = catalog::MODELS
@@ -498,6 +603,22 @@ impl Service {
         }
         let mut st = self.state();
         st.config.speech_language = value;
+        st.save();
+        Ok(())
+    }
+
+    #[zbus(property)]
+    async fn max_steps(&self) -> u32 {
+        self.state().config.max_steps
+    }
+
+    #[zbus(property)]
+    async fn set_max_steps(&mut self, value: u32) -> fdo::Result<()> {
+        if !(1..=8).contains(&value) {
+            return Err(err("use de 1 a 8 passos"));
+        }
+        let mut st = self.state();
+        st.config.max_steps = value;
         st.save();
         Ok(())
     }

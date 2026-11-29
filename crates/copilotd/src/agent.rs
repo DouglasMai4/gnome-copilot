@@ -1,12 +1,13 @@
 use std::path::Path;
 
 use anyhow::Result;
-use cactus::{Completion, Engine, FunctionCall, Tool, Transcript};
+use cactus::{Completion, Engine, FunctionCall, Scene, Tool, Transcript};
 use copilot_core::config::Config;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::actions::{self, Risk, Target};
+use crate::vision::{self, Detail, Frame, Tile};
 
 pub const NOT_UNDERSTOOD: f32 = 0.2;
 
@@ -16,6 +17,7 @@ pub struct Agent {
     model: Option<String>,
     tools: Vec<String>,
     speech: bool,
+    vision: bool,
 }
 
 impl Agent {
@@ -77,6 +79,42 @@ impl Agent {
         Ok(self
             .engine(engine_path, threads)?
             .transcribe(pcm, language)?)
+    }
+}
+
+impl Agent {
+    pub fn describe(
+        &mut self,
+        engine_path: &Path,
+        weights: &Path,
+        threads: u32,
+        frame: &Frame,
+        detail: Detail,
+        regions: &[Tile],
+    ) -> Result<Vec<(Tile, Scene)>> {
+        let load = !self.vision;
+        let engine = self.engine(engine_path, threads)?;
+        if load {
+            engine.load_weights(weights)?;
+        }
+        self.vision = true;
+        let options = vision::options(detail);
+        let engine = self.engine(engine_path, threads)?;
+        frame
+            .tiles(detail, regions)
+            .into_iter()
+            .map(|tile| {
+                let rgb = if tile == frame.whole() {
+                    std::borrow::Cow::Borrowed(&frame.rgb)
+                } else {
+                    std::borrow::Cow::Owned(frame.crop(tile))
+                };
+                Ok((
+                    tile,
+                    engine.describe(&rgb, tile.width, tile.height, &options)?,
+                ))
+            })
+            .collect()
     }
 }
 
@@ -328,6 +366,14 @@ mod eval {
         ("desliga o computador", "power"),
         ("reinicia o pc", "power"),
         ("sair da sessão", "power"),
+        ("clica no botão salvar", "click_on_screen"),
+        ("clique em adicionar usuário", "click_on_screen"),
+        ("click on the save button", "click_on_screen"),
+        ("lê a tela", "read_screen"),
+        ("copiar o texto da tela", "read_screen"),
+        ("digita bom dia", "type_text"),
+        ("aperta ctrl+s", "press_keys"),
+        ("pressiona a tecla enter", "press_keys"),
         ("qual a capital da frança?", "-"),
         ("me conta uma piada", "-"),
         ("quanto é 2 mais 2", "-"),

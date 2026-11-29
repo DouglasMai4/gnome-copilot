@@ -4,6 +4,7 @@ mod apps;
 mod hints;
 mod models;
 mod service;
+mod vision;
 mod voice;
 
 use anyhow::Result;

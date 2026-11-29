@@ -261,6 +261,61 @@ pub static ACTIONS: &[Action] = &[
         ],
     },
     Action {
+        name: "read_screen",
+        label: "Ler textos da tela",
+        description: "Read, select or copy the text that is visible on the screen (ler a tela, copiar texto da tela)",
+        risk: Risk::Safe,
+        target: Target::Shell,
+        parameters: no_params,
+        triggers: &[
+            r"\b(l(ê|e|er)|leia|copi(a|ar|e)|selecion(a|ar|e)|extrai\w*) (o |os )?(texto|textos) d(a|o) (tela|janela)",
+            r"\b(l(ê|e|er)|leia) (a |essa |esta )?(tela|janela)\b",
+            r"\b(read|copy|select) (the )?(text on |text from )?(the )?screen\b",
+        ],
+    },
+    Action {
+        name: "click_on_screen",
+        label: "Clicar em botões na tela",
+        description: "Click a button, link or item that is visible on the screen, given its label (clicar, apertar)",
+        risk: Risk::Sensitive,
+        target: Target::Shell,
+        parameters: || {
+            json!({"type": "object", "properties": {
+            "target": {"type": "string", "description": "Visible label of the button or item"}
+        }, "required": ["target"]})
+        },
+        triggers: &[r"\b(clica\w*|clique\w*|click|aperta\w*|press|tap|toca) (no|na|em|on|the)\b"],
+    },
+    Action {
+        name: "type_text",
+        label: "Digitar textos",
+        description: "Type text into the focused field (digitar, escrever)",
+        risk: Risk::Sensitive,
+        target: Target::Shell,
+        parameters: || {
+            json!({"type": "object", "properties": {
+            "text": {"type": "string", "description": "Text to type"}
+        }, "required": ["text"]})
+        },
+        triggers: &[r"^\s*(digit(a|ar|e)|escrev(a|e|er)|type)\b"],
+    },
+    Action {
+        name: "press_keys",
+        label: "Pressionar atalhos de teclado",
+        description: "Press a key or keyboard shortcut such as ctrl+s, enter or escape (apertar tecla, atalho)",
+        risk: Risk::Sensitive,
+        target: Target::Shell,
+        parameters: || {
+            json!({"type": "object", "properties": {
+            "keys": {"type": "string", "description": "Keys joined by +, for example ctrl+s"}
+        }, "required": ["keys"]})
+        },
+        triggers: &[
+            r"\b(tecla|atalho|shortcut|hotkey)\b",
+            r"\b(ctrl|control|alt|shift|super)\s*\+",
+        ],
+    },
+    Action {
         name: "run_command",
         label: "Executar comandos no terminal",
         description: "Run a shell command in the terminal",
@@ -372,6 +427,10 @@ pub fn describe(call: &FunctionCall) -> String {
         }
         .into(),
         "run_command" => format!("Executar: {}", s("command")),
+        "read_screen" => "Ler textos da tela".into(),
+        "click_on_screen" => format!("Clicar em “{}”", s("target")),
+        "type_text" => format!("Digitar “{}”", s("text")),
+        "press_keys" => format!("Pressionar {}", s("keys")),
         other => other.into(),
     }
 }
@@ -450,10 +509,72 @@ pub fn validate(call: &FunctionCall) -> Result<()> {
         "run_command" => {
             str_arg(a, "command")?;
         }
-        "take_screenshot" | "lock_screen" => {}
+        "click_on_screen" => {
+            str_arg(a, "target")?;
+        }
+        "type_text" => {
+            str_arg(a, "text")?;
+        }
+        "press_keys" => {
+            parse_keys(str_arg(a, "keys")?)?;
+        }
+        "take_screenshot" | "lock_screen" | "read_screen" => {}
         other => bail!("ação desconhecida: {other}"),
     }
     Ok(())
+}
+
+const MODIFIERS: &[&str] = &["ctrl", "alt", "shift", "super"];
+
+const KEYS: &[&str] = &[
+    "enter",
+    "escape",
+    "tab",
+    "space",
+    "backspace",
+    "delete",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "page_up",
+    "page_down",
+];
+
+pub fn parse_keys(raw: &str) -> Result<Vec<String>> {
+    let parts: Vec<String> = raw
+        .split(['+', ' '])
+        .map(|p| p.trim().to_lowercase())
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            match p.as_str() {
+                "control" => "ctrl",
+                "esc" => "escape",
+                "return" => "enter",
+                "del" => "delete",
+                "pageup" => "page_up",
+                "pagedown" => "page_down",
+                "win" | "meta" => "super",
+                other => other,
+            }
+            .to_string()
+        })
+        .collect();
+    let Some((key, modifiers)) = parts.split_last() else {
+        bail!("nenhuma tecla informada");
+    };
+    let valid_key = KEYS.contains(&key.as_str())
+        || (key.chars().count() == 1 && key.chars().all(|c| c.is_alphanumeric()))
+        || key
+            .strip_prefix('f')
+            .and_then(|n| n.parse::<u8>().ok())
+            .is_some_and(|n| (1..=12).contains(&n));
+    if !valid_key || !modifiers.iter().all(|m| MODIFIERS.contains(&m.as_str())) {
+        bail!("atalho desconhecido: {raw}");
+    }
+    Ok(parts)
 }
 
 fn normalize_url(raw: &str) -> Result<String> {
@@ -654,7 +775,8 @@ pub async fn execute(call: &FunctionCall) -> Result<String> {
                 body
             })
         }
-        "take_screenshot" | "close_app" => bail!("ação executada pelo GNOME Shell"),
+        "take_screenshot" | "close_app" | "read_screen" | "click_on_screen" | "type_text"
+        | "press_keys" => bail!("ação executada pelo GNOME Shell"),
         other => bail!("ação desconhecida: {other}"),
     }
 }
@@ -702,6 +824,22 @@ mod tests {
         assert!(validate(&call("open_url", json!({"url": "file:///etc/passwd"}))).is_err());
         assert!(validate(&call("power", json!({"operation": "explode"}))).is_err());
         assert!(validate(&call("nope", json!({}))).is_err());
+        assert!(validate(&call("click_on_screen", json!({"target": "Salvar"}))).is_ok());
+        assert!(validate(&call("click_on_screen", json!({"target": " "}))).is_err());
+        assert!(validate(&call("press_keys", json!({"keys": "Ctrl+S"}))).is_ok());
+        assert!(validate(&call("press_keys", json!({"keys": "ctrl+banana"}))).is_err());
+    }
+
+    #[test]
+    fn parses_shortcuts() {
+        assert_eq!(
+            parse_keys("Control + Shift + T").unwrap(),
+            ["ctrl", "shift", "t"]
+        );
+        assert_eq!(parse_keys("esc").unwrap(), ["escape"]);
+        assert_eq!(parse_keys("alt+f4").unwrap(), ["alt", "f4"]);
+        assert!(parse_keys("t+ctrl").is_err());
+        assert!(parse_keys("").is_err());
     }
 
     #[test]
