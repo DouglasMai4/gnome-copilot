@@ -60,6 +60,8 @@ export const Notch = GObject.registerClass(
       this._settings.connectObject(
         "changed::notch-side",
         () => this.place(true),
+        "changed::notch-monitor",
+        () => this.place(false),
         "changed::notch-position",
         () => {
           if (!this._drag) this.place(true);
@@ -96,9 +98,20 @@ export const Notch = GObject.registerClass(
         : St.Side.RIGHT;
     }
 
+    _monitorIndex() {
+      const connector = this._settings.get_string("notch-monitor");
+      const index = connector
+        ? global.backend
+            .get_monitor_manager()
+            .get_monitor_for_connector(connector)
+        : -1;
+      return index >= 0 && index < Main.layoutManager.monitors.length
+        ? index
+        : Main.layoutManager.primaryIndex;
+    }
+
     _workArea() {
-      const index = Main.layoutManager.primaryIndex;
-      return Main.layoutManager.getWorkAreaForMonitor(index);
+      return Main.layoutManager.getWorkAreaForMonitor(this._monitorIndex());
     }
 
     _edgeX(side) {
