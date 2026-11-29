@@ -11,10 +11,14 @@ Everything runs on your machine, using [Cactus Compute](https://cactuscompute.co
 - System actions with **Needle 3** (~35 MB): launch apps, open Settings pages and folders, open websites, volume, dark style, night light, Do Not Disturb, screenshots, close apps, lock, power off
 - Sensitive actions (closing apps, lock, power, shell commands) ask for confirmation first
 - Voice with **Whistle** (~17 MB): speak a request (`Super+Shift+C` or the mic button) or dictate into any focused app (`Super+D`); press again to finish
+- Screen understanding with **Mirage** (~22 MB):
+  - Copy text from the screen (`Super+Shift+T`), even text that apps don't let you select: the screen freezes, the text Mirage reads gets highlighted, and you tap or drag to pick it, then copy it or ask the Copilot about it
+  - Act on what is visible: "clica em Salvar", "digita bom dia", "aperta ctrl+s". The target is highlighted before the click
+- Chained requests run step by step, for example "abre as configurações e clica em Bluetooth" (up to 4 steps by default)
 - Per-request details on hover: timing, confidence, tokens/s, memory and the model's reasoning
 - Preferences app (GTK4 + libadwaita) to download, switch and remove models and choose which actions are allowed
 
-Screen understanding (Mirage) is planned. Whistle transcribes English, Spanish, French, German, Italian, Dutch and Polish; Portuguese is not supported yet, so pick the speech language in the preferences.
+Whistle transcribes English, Spanish, French, German, Italian, Dutch and Polish; Portuguese is not supported yet, so pick the speech language in the preferences.
 
 ## Requirements
 
@@ -54,24 +58,27 @@ Open the preferences from the gear icon in the panel, or run `copilot-settings`.
 
 ## Usage
 
-| Request (PT or EN)                | What happens                      |
-| --------------------------------- | --------------------------------- |
-| `abre o firefox` / `open firefox` | Launches the app                  |
-| `configurações de wi-fi`          | Opens Settings › Wi-Fi            |
-| `volume em 30%`                   | Sets the output volume            |
-| `ativa o modo escuro`             | Switches to dark style            |
-| `tira um print`                   | Opens the screenshot tool         |
-| `bloqueia a tela`                 | Asks for confirmation, then locks |
+| Request (PT or EN)                | What happens                       |
+| --------------------------------- | ---------------------------------- |
+| `abre o firefox` / `open firefox` | Launches the app                   |
+| `configurações de wi-fi`          | Opens Settings › Wi-Fi             |
+| `volume em 30%`                   | Sets the output volume             |
+| `ativa o modo escuro`             | Switches to dark style             |
+| `tira um print`                   | Opens the screenshot tool          |
+| `bloqueia a tela`                 | Asks for confirmation, then locks  |
+| `lê o texto da tela`              | Opens the screen text selection    |
+| `clica no botão Salvar`           | Finds the button, confirms, clicks |
+| `digita bom dia` / `aperta enter` | Types into the focused app         |
 
 ## How it works
 
-| Component          | Path                      | Role                                                                                                                                                  |
-| ------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `copilotd`         | `crates/copilotd`         | Daemon on the session bus (`io.github.GnomeCopilot`), started on demand. Downloads models, records the mic, runs Needle and Whistle, executes actions |
-| `cactus`           | `crates/cactus`           | Safe bindings to `libcactus.so`, loaded at runtime                                                                                                    |
-| `copilot-core`     | `crates/copilot-core`     | Model catalog (pinned revisions and checksums), config, paths                                                                                         |
-| `copilot-settings` | `crates/copilot-settings` | Preferences app                                                                                                                                       |
-| Shell extension    | `extension/`              | Notch, top bar icon, chat panel, voice shortcuts and dictation (typed through the Shell's input method)                                               |
+| Component          | Path                      | Role                                                                                                                                                                        |
+| ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `copilotd`         | `crates/copilotd`         | Daemon on the session bus (`io.github.GnomeCopilot`), started on demand. Downloads models, records the mic, runs Needle, Whistle and Mirage in one engine, executes actions |
+| `cactus`           | `crates/cactus`           | Safe bindings to `libcactus.so`, loaded at runtime                                                                                                                          |
+| `copilot-core`     | `crates/copilot-core`     | Model catalog (pinned revisions and checksums), config, paths                                                                                                               |
+| `copilot-settings` | `crates/copilot-settings` | Preferences app                                                                                                                                                             |
+| Shell extension    | `extension/`              | Notch, top bar icon, chat panel, voice shortcuts, dictation, screen capture, text selection overlay and virtual clicks/keys                                                 |
 
 Data locations:
 
@@ -79,7 +86,15 @@ Data locations:
 - Agent config: `~/.config/gnome-copilot/config.toml`
 - Panel settings (trigger mode, notch side, shortcut): GSettings `org.gnome.shell.extensions.gnome-copilot`
 
-Your requests and voice never leave the machine. The network is only used to download models.
+## How the three models work together
+
+- **Whistle** turns speech into text.
+- **Needle** turns text into an action and its arguments (`click_on_screen {target: "Salvar"}`). It never sees the screen, and text read from the screen is never treated as a request.
+- **Mirage** reads the screen. The Shell captures it, and the daemon reads the whole frame plus each visible window separately (wide windows are split into strips). Mirage's input is about 512 px, so smaller crops read small UI text much better. It returns text boxes, and the daemon matches the requested label against them, tolerating OCR mistakes. Needle names the target; the coordinates always come from Mirage.
+
+Captures are written to `$XDG_RUNTIME_DIR/gnome-copilot` (private, in memory) and deleted as soon as they are read.
+
+Your requests, voice and screen never leave the machine. The network is only used to download models.
 
 ## Development
 
